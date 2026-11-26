@@ -10,7 +10,9 @@
     "test:unit": "node --test dist/test/auth.test.js dist/test/catalog.test.js",
     "test:rules:run": "node --test dist/test/firestore-rules.test.js",
     "test:rules": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:rules:run\"",
-    "test": "npm run build && npm run test:unit && npm run test:rules"
+    "test:credit:run": "node --test dist/test/credit.test.js",
+    "test:credit": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:credit:run\"",
+    "test": "npm run build && npm run test:unit && npm run test:rules && npm run test:credit"
   },
   "dependencies": {
     "firebase-admin": "14.5.0"
