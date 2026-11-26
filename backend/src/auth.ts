@@ -7,6 +7,14 @@ export interface WalletPrincipal {
   readonly provider: "google.com";
 }
 
+// Provenance is process-local: structural casts/deserialized principals confer no authority.
+const verifiedPrincipals = new WeakSet<object>();
+
+/** Accepts only a principal issued by the Admin verification boundary in this process. */
+export function assertGooglePrincipal(value: WalletPrincipal): void {
+  if (!value || !verifiedPrincipals.has(value)) throw new AuthenticationError();
+}
+
 /** Deliberately omits token contents, verifier errors and user identifiers. */
 export class AuthenticationError extends Error {
   constructor() {
@@ -32,7 +40,9 @@ export async function requireGooglePrincipal(
         claims.uid === "." || claims.uid === "..") {
       throw new AuthenticationError();
     }
-    return Object.freeze({ uid: claims.uid, provider: "google.com" });
+    const principal: WalletPrincipal = Object.freeze({ uid: claims.uid, provider: "google.com" });
+    verifiedPrincipals.add(principal);
+    return principal;
   } catch {
     throw new AuthenticationError();
   }

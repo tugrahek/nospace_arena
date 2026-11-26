@@ -34,8 +34,8 @@ and purchase tokens stay out of Git/logs.
 - Existing callbacks/flow markers and `Economy` transaction persistence provide
   local orchestration only. The bridge's per-flow obfuscated account marker is
   **not a durable authenticated account ID**. No trusted verification endpoint
-  exists. The backend has an internal atomic credit/ledger writer, not wired to
-  the client and not a Google Play purchase verifier.
+  exists. The backend has an internal V2 verifier, protected token store and atomic
+  credit/ledger coordinator, not wired to the client or deployed.
 - The local handler still cannot fulfill paid coin packs. The service now prevents
   the three reserved coin IDs from reaching that handler, even through the old
   transaction callback. Local persistence is not server verification or a wallet.
@@ -255,7 +255,13 @@ Reversal policy (contract only; workers are not implemented):
    Poll with checkpoints/overlap, alert on missed windows and consumption backlog,
    and exercise repeated/out-of-order/partial/spent refunds before activation.
 
-The foundation contains no purchase verifier, live API, spend mutation, token
-storage, consumption worker or refund/revocation worker. End-to-end implementation,
+The foundation contains an internal V2 verifier, encrypted token storage/resolution
+and atomic credit coordination. Its exact-intent contract requires both the stable
+server account binding and an opaque intent ID echoed in Play account/profile
+identifiers; the current client's temporary flow marker does not satisfy it.
+See the [backend contract](../backend/README.md) for schemas, failure states,
+environment isolation, acknowledgement deadlines and crash recovery.
+There is no live API, native account integration, production KMS wiring, spend
+mutation, consumption worker or refund/revocation worker. End-to-end implementation,
 privacy/deletion flows and signed-device verification are required for production.
 `PurchaseService.REAL_PURCHASES_ENABLED` remains **false**.

@@ -1,8 +1,13 @@
-import { createHash } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { ANDROID_PACKAGE, requireCoinPack } from "./catalog.js";
 import type { ConsumptionOutbox, LedgerEntry, VerifiedPurchase, Wallet } from "./models.js";
+import { assertGooglePrincipal } from "./auth.js";
+import type { WalletPrincipal } from "./auth.js";
+import { purchaseIdentity } from "./purchase_identity.js";
+import { assertDeployment, isOpaqueId, VerificationError } from "./verification_contracts.js";
+import type { WalletDeployment } from "./verification_contracts.js";
+import type { TokenContext } from "./token_store.js";
 
 /** Internal verifier output, NOT a client DTO or proof of Google verification.
  * A future trusted verifier must establish owner/intent attribution, purchased
@@ -78,7 +83,7 @@ function validateInput(value: TrustedPurchaseResult): TrustedPurchaseResult {
 function validateWallet(value: unknown, uid: string): asserts value is Wallet {
   if (!record(value) || value.schemaVersion !== 1 || value.uid !== uid ||
       !integer(value.paidBalance) || !integer(value.version) || value.version < 0 ||
-      !["active", "review_required", "closed"].includes(String(value.status)) ||
+      typeof value.status !== "string" || !["active", "review_required", "closed"].includes(value.status) ||
       !(value.updatedAt instanceof Timestamp)) {
     throw new CreditError("invalid-credit-state");
   }
@@ -91,7 +96,7 @@ function validatePurchase(value: unknown, expected: VerifiedPurchase): asserts v
     "catalogVersion", "environment", "accountBinding"] as const) {
     if (value[key] !== expected[key]) throw new CreditError("purchase-conflict");
   }
-  if (!["credited", "refunded", "review_required"].includes(String(value.status)) ||
+  if (typeof value.status !== "string" || !["credited", "refunded", "review_required"].includes(value.status) ||
       !(value.verifiedAt instanceof Timestamp)) throw new CreditError("invalid-credit-state");
 }
 
@@ -103,7 +108,7 @@ function originalResult(purchase: VerifiedPurchase, ledger: unknown, outbox: unk
       !integer(ledger.walletVersion) || ledger.walletVersion < 1 ||
       !(ledger.createdAt instanceof Timestamp) || !record(outbox) ||
       outbox.purchaseId !== purchase.purchaseId || outbox.uid !== purchase.uid ||
-      !["pending", "consumed", "review_required"].includes(String(outbox.state)) ||
+      typeof outbox.state !== "string" || !["pending", "consumed", "review_required"].includes(outbox.state) ||
       !integer(outbox.attempts) || outbox.attempts < 0 ||
       !(outbox.nextAttemptAt instanceof Timestamp) ||
       !(outbox.acknowledgementDeadlineAt instanceof Timestamp)) {
@@ -122,8 +127,7 @@ export async function creditVerifiedPurchase(
 ): Promise<CreditResult> {
   const input = validateInput(verified);
   const pack = requireCoinPack(input.sku, input.quantity);
-  const purchaseId = createHash("sha256")
-    .update(JSON.stringify([input.packageName, input.purchaseToken]), "utf8").digest("hex");
+  const purchaseId = purchaseIdentity(input.packageName, input.purchaseToken);
   const eventId = `purchase_credit_${purchaseId}`;
   const purchaseRef = db.doc(`purchases/${purchaseId}`);
   const walletRef = db.doc(`wallets/${input.uid}`);
@@ -181,4 +185,43 @@ export async function creditVerifiedPurchase(
     tx.create(outboxRef, outbox);
     return Object.freeze({ purchaseId, coins: pack.coins, balanceAfter, walletVersion: version });
   });
+}
+
+/** Authorized historical result only, never a claim that an entitlement is valid.
+ * A read-only snapshot shares the original financial invariant validators.
+ */
+export async function readExistingCredit(db: Firestore, principal: WalletPrincipal,
+  deployment: WalletDeployment, context: TokenContext, accountBinding: string): Promise<{
+    readonly credit: CreditResult; readonly status: VerifiedPurchase["status"]; readonly walletStatus: Wallet["status"];
+  } | null> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  if (context.uid !== principal.uid || context.environment !== deployment.environment ||
+      context.packageName !== ANDROID_PACKAGE || !isOpaqueId(context.purchaseId) || !isOpaqueId(accountBinding)) {
+    throw new VerificationError("ownership-conflict");
+  }
+  const pack = requireCoinPack(context.sku, 1);
+  return db.runTransaction(async (tx) => {
+    const [purchaseDoc, tombstone, walletDoc, ledgerDoc, outboxDoc] = await Promise.all([
+      tx.get(db.doc(`purchases/${context.purchaseId}`)), tx.get(db.doc(`tokenTombstones/${context.purchaseId}`)),
+      tx.get(db.doc(`wallets/${principal.uid}`)),
+      tx.get(db.doc(`wallets/${principal.uid}/ledger/purchase_credit_${context.purchaseId}`)),
+      tx.get(db.doc(`consumptionOutbox/${context.purchaseId}`)),
+    ]);
+    if (tombstone.exists) throw new CreditError("purchase-blocked");
+    if (!purchaseDoc.exists) {
+      if (ledgerDoc.exists || outboxDoc.exists) throw new CreditError("invalid-credit-state");
+      return null;
+    }
+    const expected: VerifiedPurchase = { ...context, quantity: 1, coins: pack.coins,
+      catalogVersion: pack.catalogVersion, accountBinding, status: "credited", verifiedAt: Timestamp.now() };
+    const saved: unknown = purchaseDoc.data();
+    validatePurchase(saved, expected);
+    const wallet: unknown = walletDoc.data();
+    validateWallet(wallet, principal.uid);
+    const credit = originalResult(expected, ledgerDoc.data(), outboxDoc.data());
+    if (credit.walletVersion > wallet.version || (credit.walletVersion === wallet.version &&
+        credit.balanceAfter !== wallet.paidBalance)) throw new CreditError("invalid-credit-state");
+    return Object.freeze({ credit, status: saved.status, walletStatus: wallet.status });
+  }, { readOnly: true });
 }

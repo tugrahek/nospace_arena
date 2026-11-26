@@ -1,0 +1,102 @@
+import { randomBytes } from "node:crypto";
+import { Timestamp } from "firebase-admin/firestore";
+import type { Firestore, Transaction } from "firebase-admin/firestore";
+import { assertGooglePrincipal } from "./auth.js";
+import type { WalletPrincipal } from "./auth.js";
+import { ANDROID_PACKAGE, requireCoinPack } from "./catalog.js";
+import type { CoinSku } from "./catalog.js";
+import { assertDeployment, isOpaqueId, isRecord, VerificationError } from "./verification_contracts.js";
+import type { WalletDeployment } from "./verification_contracts.js";
+
+const INTENT_LIFETIME_MS = 15 * 60_000;
+export interface CheckoutIntent {
+  readonly intentId: string;
+  readonly uid: string;
+  readonly accountBinding: string;
+  readonly packageName: typeof ANDROID_PACKAGE;
+  readonly sku: CoinSku;
+  readonly environment: WalletDeployment["environment"];
+  readonly status: "open" | "claimed" | "cancelled";
+  readonly createdAt: Timestamp;
+  readonly expiresAt: Timestamp;
+  readonly purchaseId?: string;
+}
+
+/** Immutable reverse ownership prevents another UID from adopting a stable binding. */
+async function readBinding(tx: Transaction, db: Firestore, principal: WalletPrincipal,
+  deployment: WalletDeployment): Promise<string | undefined> {
+  const data = (await tx.get(db.doc(`accountBindings/${principal.uid}`))).data();
+  if (!data) return undefined;
+  if (data.uid !== principal.uid || data.environment !== deployment.environment ||
+      data.packageName !== ANDROID_PACKAGE || !isOpaqueId(data.binding)) throw new VerificationError("ownership-conflict");
+  const owner = (await tx.get(db.doc(`bindingOwners/${data.binding}`))).data();
+  if (!owner || owner.uid !== principal.uid || owner.environment !== deployment.environment ||
+      owner.packageName !== ANDROID_PACKAGE) throw new VerificationError("ownership-conflict");
+  return data.binding;
+}
+
+/** Internal issuance only. A future authenticated endpoint/native bridge must use these identifiers. */
+export async function createCheckoutIntent(db: Firestore, principal: WalletPrincipal, sku: CoinSku,
+  deployment: WalletDeployment): Promise<CheckoutIntent> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  requireCoinPack(sku, 1);
+  const bindingCandidate = randomBytes(32).toString("hex");
+  const intentId = randomBytes(32).toString("hex");
+  return db.runTransaction(async (tx) => {
+    const binding = await readBinding(tx, db, principal, deployment);
+    const ownerRef = db.doc(`bindingOwners/${bindingCandidate}`);
+    if (!binding && (await tx.get(ownerRef)).exists) throw new VerificationError("ownership-conflict");
+    const now = Timestamp.now();
+    const intent: CheckoutIntent = { intentId, uid: principal.uid, accountBinding: binding ?? bindingCandidate,
+      packageName: ANDROID_PACKAGE, sku, environment: deployment.environment, status: "open",
+      createdAt: now, expiresAt: Timestamp.fromMillis(now.toMillis() + INTENT_LIFETIME_MS) };
+    if (!binding) {
+      const owner = { uid: principal.uid, packageName: ANDROID_PACKAGE, environment: deployment.environment };
+      tx.create(db.doc(`accountBindings/${principal.uid}`), { ...owner, binding: bindingCandidate });
+      tx.create(ownerRef, owner);
+    }
+    tx.create(db.doc(`checkoutIntents/${intentId}`), intent);
+    return Object.freeze(intent);
+  });
+}
+
+/** Rechecks server documents on every attempt; caller cannot supply an intent object. */
+async function readIntent(tx: Transaction, db: Firestore, principal: WalletPrincipal,
+  intentId: string, sku: CoinSku, deployment: WalletDeployment): Promise<CheckoutIntent> {
+  const binding = await readBinding(tx, db, principal, deployment);
+  const value: unknown = (await tx.get(db.doc(`checkoutIntents/${intentId}`))).data();
+  if (!binding || !isRecord(value) || value.intentId !== intentId || value.uid !== principal.uid ||
+      value.sku !== sku || value.environment !== deployment.environment || value.packageName !== ANDROID_PACKAGE ||
+      value.accountBinding !== binding || typeof value.status !== "string" || !["open", "claimed"].includes(value.status) ||
+      !(value.createdAt instanceof Timestamp) || !(value.expiresAt instanceof Timestamp) ||
+      value.expiresAt.toMillis() <= value.createdAt.toMillis() ||
+      (value.status === "open" && value.purchaseId !== undefined) ||
+      (value.status === "claimed" && !isOpaqueId(value.purchaseId))) throw new VerificationError("review-required");
+  return Object.freeze(value as unknown as CheckoutIntent);
+}
+
+/** Authorized read-only lookup; stable account ID alone never proves an exact intent. */
+export async function getCheckoutIntent(db: Firestore, principal: WalletPrincipal, intentId: string,
+  sku: CoinSku, deployment: WalletDeployment): Promise<CheckoutIntent> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  if (!isOpaqueId(intentId)) throw new VerificationError("invalid-request");
+  return db.runTransaction((tx) => readIntent(tx, db, principal, intentId, sku, deployment), { readOnly: true });
+}
+
+/** Durable one-purchase reservation. Retries after a crash retain the original linkage. */
+export async function claimCheckoutIntent(db: Firestore, principal: WalletPrincipal, intentId: string,
+  sku: CoinSku, deployment: WalletDeployment, purchaseId: string, completedAt: Timestamp): Promise<void> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  if (!isOpaqueId(intentId) || !isOpaqueId(purchaseId)) throw new VerificationError("invalid-request");
+  await db.runTransaction(async (tx) => {
+    const intent = await readIntent(tx, db, principal, intentId, sku, deployment);
+    const tombstone = await tx.get(db.doc(`tokenTombstones/${purchaseId}`));
+    if (tombstone.exists || (intent.purchaseId !== undefined && intent.purchaseId !== purchaseId) ||
+        completedAt.toMillis() < intent.createdAt.toMillis() ||
+        completedAt.toMillis() > intent.expiresAt.toMillis()) throw new VerificationError("review-required");
+    if (intent.status === "open") tx.update(db.doc(`checkoutIntents/${intentId}`), { status: "claimed", purchaseId });
+  });
+}

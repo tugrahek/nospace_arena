@@ -176,7 +176,7 @@ test("balance and version overflow reject without partial records", async () => 
 
 test("malformed and unavailable wallets fail closed; valid refund debt is offset", async () => {
   for (const data of [{ paidBalance: 0.5 }, { version: -1 }, { paidBalance: NaN },
-    { uid: "owner-b" }, { updatedAt: "client-clock" }, { schemaVersion: 2 }]) {
+    { uid: "owner-b" }, { updatedAt: "client-clock" }, { schemaVersion: 2 }, { status: ["active"] }]) {
     await seedWallet();
     await db.doc("wallets/owner-a").update(data);
     await assert.rejects(creditVerifiedPurchase(db, input()), code("invalid-credit-state"));
@@ -227,6 +227,23 @@ test("inconsistent retry records fail closed rather than claiming successful del
   await db.doc(`wallets/owner-a/ledger/purchase_credit_${result.purchaseId}`).update({ delta: 999 });
   await assert.rejects(creditVerifiedPurchase(db, value), code("invalid-credit-state"));
   assert.equal((await db.doc("wallets/owner-a").get()).data()?.paidBalance, 500);
+});
+
+test("coerced purchase/outbox states cannot masquerade as consistent retry records", async () => {
+  const value = input();
+  const result = await creditVerifiedPurchase(db, value);
+  for (const [path, field, validState] of [
+    [`purchases/${result.purchaseId}`, "status", "credited"],
+    [`consumptionOutbox/${result.purchaseId}`, "state", "pending"],
+  ] as const) {
+    const ref = db.doc(path);
+    for (const malformed of [[validState], { value: validState }, 0, false, null]) {
+      await ref.update({ [field]: malformed });
+      await assert.rejects(creditVerifiedPurchase(db, value), code("invalid-credit-state"));
+    }
+    await ref.update({ [field]: validState });
+  }
+  await assertConsistent(500, 1, 1);
 });
 
 test("real emulator commit failure leaves no partial wallet, purchase, ledger or outbox", async () => {

@@ -11,6 +11,7 @@ const paths = [
   "wallets/owner-a/entitlements/character-drag", "purchases/purchase-a",
   "consumptionOutbox/purchase-a", "checkoutIntents/intent-a", "refunds/refund-a",
   "reviews/review-a", "tokenTombstones/purchase-a", "unrecognized/nested/path/document",
+  "purchaseTokens/purchase-a", "accountBindings/owner-a", "bindingOwners/opaque-binding-a",
 ];
 let env: RulesTestEnvironment;
 

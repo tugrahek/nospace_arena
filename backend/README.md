@@ -21,8 +21,18 @@ The authoritative product/recovery/spend/refund contract is
 - `src/credit.ts`: internal atomic paid credit from trusted verifier output,
   runtime validation, global purchase deduplication, immutable owner/SKU/environment
   binding, append-only credit ledger and consumption outbox. There is no public
-  credit endpoint and no Play verifier; a caller must authenticate the owner and
-  verify the purchase and checkout attribution before invoking this operation.
+  credit endpoint. The internal coordinator authenticates and verifies before
+  invoking this operation. Its authorized read-only reader returns historical
+  credit plus current purchase/wallet status, never entitlement validity alone.
+- `src/play_client.ts` / `src/play_verifier.ts`: fixed-package authenticated V2
+  transport and strict purchased-response validation. Transport is injectable;
+  the optional Google adapter lazily uses ADC and has no credentials in source.
+- `src/account_binding.ts`: Admin-verified principal provenance, random stable
+  account bindings, reverse ownership and exact checkout-intent reservation.
+- `src/token_store.ts`: create-only AES-256-GCM envelopes with an injected KMS
+  wrapper; authorized player-scoped and server outbox-scoped resolvers.
+- `src/purchase_credit_service.ts`: internal verify/persist/credit coordination;
+  no HTTP handler, native integration, consumption worker or deployment.
 - `firestore.rules`: deny **every client read/write**, including authenticated
   owners. Future authenticated APIs return sanitized, owner-scoped projections.
   Admin SDK bypasses rules and needs separate IAM, authentication, authorization,
@@ -35,8 +45,9 @@ The authoritative product/recovery/spend/refund contract is
 
 ## Persistence layout
 
-Internal credit creates wallet/purchase/ledger/outbox records only. The other
-records below remain future work; any existing token tombstone blocks credit.
+Internal credit creates wallet/purchase/ledger/outbox records; attribution and
+token modules create bindings/intents/envelopes. Entitlements, refunds/reviews and
+tombstone creation remain future work; any existing token tombstone blocks credit.
 
 | Path | Authority and invariant |
 | --- | --- |
@@ -48,6 +59,9 @@ records below remain future work; any existing token tombstone blocks credit.
 | `checkoutIntents/{intentId}` | Server-issued UID/SKU/environment/opaque attribution binding |
 | `refunds/{refundId}` / `reviews/{reviewId}` | Idempotent reversal or audited support resolution |
 | `tokenTombstones/{purchaseId}` | Restricted deduplication retained through account deletion |
+| `accountBindings/{uid}` | Immutable random account binding, UID/package/environment |
+| `bindingOwners/{binding}` | Reverse unique binding ownership; never assigned to another UID |
+| `purchaseTokens/{purchaseId}` | Encrypted token envelope, immutable canonical ownership metadata |
 
 `purchaseId` is SHA-256 of the UTF-8 JSON tuple `[packageName, purchaseToken]`;
 the raw token is needed only in future server-only protected storage for Play calls,
@@ -75,7 +89,9 @@ npm test
 
 This compiles strict TypeScript, runs Node's built-in test runner for Auth/catalog,
 then uses `firebase emulators:exec --project demo-nospace-wallet --only firestore`
-to exercise rules and real Admin SDK credit transactions. The `demo-`
+to exercise rules, real Admin SDK credit transactions and verification/token/intent
+integration. Emulator test files run sequentially because they clear the same demo
+database; never run these destructive test-fixture resets against shared data. The `demo-`
 project is non-production; tests refuse a different project/host and do not skip
 when the emulator is missing. Install/emulator downloads require network initially.
 All generated dependencies, builds, emulator caches and logs are ignored.
@@ -99,8 +115,8 @@ unchanged. Transaction atomicity is not replaced by mocks.
 ## Internal credit boundary
 
 `TrustedPurchaseResult` is an internal TypeScript contract, not authentication or
-cryptographic proof. Never deserialize a client body into it. The future verifier
-must establish purchased state, immutable UID/intent attribution, approved package,
+cryptographic proof. Never deserialize a client body into it. The coordinator's verifier
+establishes purchased state, immutable UID/intent attribution, approved package,
 SKU/quantity/environment, verification time and the actual acknowledgement deadline.
 The writer resolves coins from the catalog, never input amounts. It does not derive
 a fresh deadline from request time or extend one on retry.
@@ -113,15 +129,100 @@ tombstone fail closed. Orphans are not automatically repaired. Exact retries ret
 the original ledger result, not today's balance, and cannot undo a refund or reset
 consumption work. Raw tokens and arbitrary input fields are never stored or logged.
 
-The outbox contains only the approved metadata, not a raw token. A future protected
-token store/resolver and consume worker are required before processing it. This
-module does not perform network calls inside transactions or consume purchases.
+The outbox contains only the approved metadata, not a raw token. Its matching
+protected token record is durable before the coordinator invokes credit. A future
+consume worker can use the server-only resolver without requiring an online player.
+No module performs Google/KMS calls inside transactions or consumes purchases.
+
+## Play verification and attribution
+
+`PlayClient` uses only `purchases.productsv2.getproductpurchasev2` for the catalog's
+fixed package. Tokens are path-encoded; redirects and transport retries are disabled.
+The total wait is bounded (default 10 seconds, maximum 30 seconds), including ADC.
+Timeout/network/429/5xx are retryable operational failures; 401/403 require operator
+credential/permission repair. Invalid requests/400/404/410 grant nothing. Errors
+have safe codes only: never log raw transport errors, request URLs or OAuth headers.
+The service does not automatically retry; a future durable scheduler must use
+bounded exponential backoff/jitter, respect deadlines and re-query current state.
+
+PENDING returns retryable pending and CANCELLED returns cancelled, without financial
+reads/writes or requiring completion fields absent from incomplete payments.
+PURCHASED requires exactly one catalog SKU line, quantity/refundableQuantity exactly
+one, known consumption/acknowledgement enums, valid RFC3339 completion time and exact
+account/intent bindings. Rentals, preorders and unknown security-critical fields
+fail closed. Optional descriptive fields are not required. Absence of test context
+means production; present context must specify TEST. Deployments pin project IDs
+through `createWalletDatabase`; test/production must use distinct projects. There
+is no project auto-discovery or request-selected environment. Operator provisioning
+must enforce the configured separation; production connections remain untested.
+
+Deadlines are completion time + 3 days (production) / 3 minutes (license tests),
+preserving sub-millisecond precision; retries do not extend them. Overdue new claims
+are review outcomes, not invented cancellation/refund states. Consumed purchases
+cannot create credit. Existing consistent credit is read-only recovery, even after
+deadline; cancelled Google state or refunded/review/closed server state never returns
+a successful current fulfillment. Historical results are not entitlement projections.
+
+The existing Firebase Admin boundary now marks principal objects in a process-local
+WeakSet. Deserialized/cast/copied principals confer no authority; production must
+still inject the real owned-project Admin Auth, not a fake verifier. Claims carry no
+UID field; UID always comes from verified Auth. Request values are snapshotted before
+awaiting verification, preventing token/SKU substitution while Google is in flight.
+
+`createCheckoutIntent` is internal, not a client-callable route. It issues a random
+256-bit stable account binding and a separate random 256-bit intent ID; the reverse
+record enforces unique immutable ownership. Intent fields: intentId, uid,
+accountBinding, packageName, sku, environment, status, createdAt, expiresAt and optional
+purchaseId. Status is open/claimed/cancelled. Open intents have no purchaseId; claimed
+intents permanently bind one purchase ID and remain recoverable after a crash.
+Current issuance uses a 15-minute server policy window; payment completion outside
+that window requires review (including delayed payments), not fallback ownership.
+There is no cancellation/reassignment API in this foundation.
+
+**Required future native contract:** set `obfuscatedAccountId` to the stable server
+account binding AND `obfuscatedProfileId` to the exact intent ID. The Play response
+must echo both. A stable account ID alone cannot prove a particular checkout. The
+current Billing bridge only sends a per-flow account marker, so it is intentionally
+incompatible and yields no credit. Native and endpoint work require separate scope.
+
+## Protected token persistence and crash recovery
+
+Envelope schema: schemaVersion=1, purchaseId, uid, packageName, sku, environment,
+ciphertext, nonce, tag, wrappedDek, keyVersion and createdAt. Each new candidate uses
+a fresh 32-byte DEK and 12-byte random nonce; AES-256-GCM tag is 16 bytes. Canonical
+AAD is UTF-8 JSON `["nospace.purchase-token",1,purchaseId,uid,packageName,sku,environment]`.
+Wrapped key version/reference is explicit. Providers must enforce an approved KMS
+key/version allowlist and least-privilege IAM. No production local-key fallback
+exists; the only local wrapper is test-only code. Plaintext and unwrapped keys are
+transient memory only; DEK buffers are cleared after use. Do not enable HTTP/KMS
+debug logging that exposes requests, and never return resolver results to clients.
+
+The intent is first reserved for one purchase; then the envelope is create-only
+persisted and decrypted/validated before financial credit. Concurrent candidates
+retain the winning ciphertext; retries never overwrite it. Missing, tampered,
+unresolvable or ownership-conflicting existing records fail closed. Tombstones
+block persistence/resolution/credit. No network/KMS work runs in Firestore callbacks.
+
+Crash before token commit gives no credit. Crash after token commit leaves a
+recoverable encrypted orphan and claimed intent; re-query Google and retry the same
+owner/intent/purchase. Crash after financial commit returns the original ledger
+result. Existing credits with missing envelopes are not silently repaired. Orphans
+do not prove fulfillment and must not be consumed. Background resolution requires
+consistent credited purchase + pending outbox + matching encrypted record and no
+tombstone; it derives UID/SKU from server records, not request metadata. Future
+workers must re-check current state and implement leases/reconciliation separately.
+
+No deletion, TTL or automatic retention policy is installed. Retain unresolved
+records through recovery/consumption/refund handling; keep tombstones for the legally
+approved period. Terminal-envelope/orphan retention, deletion workflow, backups and
+KMS key-version retention must be decided before activation. Never destroy a key
+version still needed by retained ciphertext.
 
 ## Integration requirements
 
 Production integration requires least-privilege server IAM, Google sign-in,
-checkout attribution, verification, deployed credit wiring and transactional spend,
-protected token queue, consumption, RTDN/polling, refund/review processing,
+native checkout attribution, production verifier/KMS wiring and transactional spend,
+durable retry scheduling, consumption, RTDN/polling, refund/review processing,
 account deletion/export and explicit wallet selection. The foundation includes no
 Android Auth dependencies. Real purchases remain disabled.
 
@@ -133,4 +234,7 @@ acceptance remain external prerequisites, not evidence supplied by these tests.
 
 Official references: [Admin ID tokens](https://firebase.google.com/docs/auth/admin/verify-id-tokens),
 [rules testing](https://firebase.google.com/docs/rules/unit-tests),
-[emulator setup](https://firebase.google.com/docs/emulator-suite/install_and_configure).
+[emulator setup](https://firebase.google.com/docs/emulator-suite/install_and_configure),
+[Play V2 schema](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2),
+[pending/acknowledgement rules](https://developer.android.com/google/play/billing/integrate),
+[license-test timing](https://developer.android.com/google/play/billing/test).
