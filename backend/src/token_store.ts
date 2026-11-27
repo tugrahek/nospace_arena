@@ -5,6 +5,7 @@ import { assertGooglePrincipal } from "./auth.js";
 import type { WalletPrincipal } from "./auth.js";
 import { ANDROID_PACKAGE, requireCoinPack } from "./catalog.js";
 import type { CoinSku } from "./catalog.js";
+import { readConsumptionIntegrity } from "./consumption_integrity.js";
 import { purchaseIdentity } from "./purchase_identity.js";
 import { assertDeployment, isOpaqueId, isRecord, VerificationError } from "./verification_contracts.js";
 import type { WalletDeployment } from "./verification_contracts.js";
@@ -157,28 +158,17 @@ export async function resolveConsumptionToken(db: Firestore, deployment: WalletD
   assertDeployment(db, deployment);
   if (!isOpaqueId(purchaseId)) throw new VerificationError("invalid-request");
   try {
-    const snapshot = await db.runTransaction(async (tx) => {
-      const [purchase, outbox, token, tombstone] = await Promise.all([
-        tx.get(db.doc(`purchases/${purchaseId}`)), tx.get(db.doc(`consumptionOutbox/${purchaseId}`)),
-        tx.get(db.doc(`purchaseTokens/${purchaseId}`)), tx.get(db.doc(`tokenTombstones/${purchaseId}`)),
-      ]);
-      const p = purchase.data(); const work = outbox.data();
-      if (tombstone.exists || !p || !work || p.purchaseId !== purchaseId || p.status !== "credited" ||
-          typeof p.uid !== "string" || !p.uid || work.uid !== p.uid || work.purchaseId !== purchaseId ||
-          work.state !== "pending" || p.packageName !== ANDROID_PACKAGE || p.environment !== deployment.environment ||
-          !Number.isSafeInteger(work.attempts) || work.attempts < 0 ||
-          !(work.nextAttemptAt instanceof Timestamp) || !(work.acknowledgementDeadlineAt instanceof Timestamp)) {
-        throw new VerificationError("review-required");
-      }
-      const pack = requireCoinPack(p.sku, p.quantity);
-      if (p.coins !== pack.coins || p.catalogVersion !== pack.catalogVersion) throw new VerificationError("review-required");
-      const context: TokenContext = { purchaseId, uid: p.uid, packageName: ANDROID_PACKAGE,
-        sku: pack.sku, environment: deployment.environment };
-      return { context, protected: token.data() };
-    }, { readOnly: true });
-    return await decrypt(snapshot.protected, snapshot.context, keys);
+    const snapshot = await db.runTransaction(
+      (tx) => readConsumptionIntegrity(tx, db, deployment, purchaseId, () => Timestamp.now()), { readOnly: true });
+    return await decrypt(snapshot.protectedToken, snapshot.context, keys);
   } catch (error) {
     if (error instanceof VerificationError) throw error;
     throw new VerificationError("token-unavailable");
   }
+}
+
+/** Internal worker envelope resolver. Never returns raw KMS errors. */
+export async function decryptConsumptionEnvelope(value: unknown, context: TokenContext, keys: KeyWrapper): Promise<string> {
+  try { return await decrypt(value, context, keys); }
+  catch { throw new VerificationError("token-unavailable"); }
 }

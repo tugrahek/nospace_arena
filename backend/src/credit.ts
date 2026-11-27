@@ -80,7 +80,7 @@ function validateInput(value: TrustedPurchaseResult): TrustedPurchaseResult {
   });
 }
 
-function validateWallet(value: unknown, uid: string): asserts value is Wallet {
+export function validateWallet(value: unknown, uid: string): asserts value is Wallet {
   if (!record(value) || value.schemaVersion !== 1 || value.uid !== uid ||
       !integer(value.paidBalance) || !integer(value.version) || value.version < 0 ||
       typeof value.status !== "string" || !["active", "review_required", "closed"].includes(value.status) ||
@@ -90,7 +90,7 @@ function validateWallet(value: unknown, uid: string): asserts value is Wallet {
 }
 
 /** Validate immutable purchase binding before returning any previous result. */
-function validatePurchase(value: unknown, expected: VerifiedPurchase): asserts value is VerifiedPurchase {
+export function validatePurchase(value: unknown, expected: VerifiedPurchase): asserts value is VerifiedPurchase {
   if (!record(value)) throw new CreditError("invalid-credit-state");
   for (const key of ["purchaseId", "uid", "packageName", "sku", "quantity", "coins",
     "catalogVersion", "environment", "accountBinding"] as const) {
@@ -100,7 +100,7 @@ function validatePurchase(value: unknown, expected: VerifiedPurchase): asserts v
       !(value.verifiedAt instanceof Timestamp)) throw new CreditError("invalid-credit-state");
 }
 
-function originalResult(purchase: VerifiedPurchase, ledger: unknown, outbox: unknown): CreditResult {
+export function originalResult(purchase: VerifiedPurchase, ledger: unknown, outbox: unknown): CreditResult {
   if (!record(ledger) || ledger.eventId !== `purchase_credit_${purchase.purchaseId}` ||
       ledger.uid !== purchase.uid || !record(ledger.cause) ||
       ledger.cause.kind !== "purchase_credit" || ledger.cause.purchaseId !== purchase.purchaseId ||

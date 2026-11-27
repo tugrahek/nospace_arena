@@ -67,6 +67,10 @@ export interface ConsumptionOutbox {
   readonly uid: string;
   readonly state: "pending" | "consumed" | "review_required";
   readonly attempts: number;
+  readonly reconciliationAttempts?: number; // Missing legacy counter means zero.
   readonly nextAttemptAt: Timestamp;
   readonly acknowledgementDeadlineAt: Timestamp;
+  readonly leaseToken?: string;
+  readonly leaseGeneration?: number;
+  readonly leaseExpiresAt?: Timestamp;
 }

@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { assertFails, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import type { RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, runTransaction, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 
 const PROJECT_ID = "demo-nospace-wallet";
 const paths = [
@@ -80,4 +80,14 @@ test("denied mutations leave server fixture balance and ownership intact", async
     assert.equal((await getDoc(doc(context.firestore(), "wallets/owner-a-new"))).exists(), false);
     assert.equal((await getDoc(doc(context.firestore(), "wallets/owner-a/entitlements/character-halt"))).exists(), false);
   });
+});
+
+test("clients cannot claim leases, mark consumption or query due outbox jobs", async () => {
+  const db = env.authenticatedContext("owner-a", { firebase: { sign_in_provider: "google.com" }, admin: true }).firestore();
+  await assertFails(updateDoc(doc(db, "consumptionOutbox/purchase-a"), {
+    state: "pending", leaseToken: "a".repeat(64), leaseGeneration: 1, leaseExpiresAt: 123,
+  }));
+  await assertFails(updateDoc(doc(db, "consumptionOutbox/purchase-a"), { state: "consumed" }));
+  await assertFails(getDocs(query(collection(db, "consumptionOutbox"), where("state", "==", "pending"),
+    where("nextAttemptAt", "<=", 123), orderBy("nextAttemptAt"), limit(1))));
 });

@@ -256,12 +256,17 @@ Reversal policy (contract only; workers are not implemented):
    and exercise repeated/out-of-order/partial/spent refunds before activation.
 
 The foundation contains an internal V2 verifier, encrypted token storage/resolution
-and atomic credit coordination. Its exact-intent contract requires both the stable
+and atomic credit coordination plus an internal leased consumption worker. Its
+exact-intent contract requires both the stable
 server account binding and an opaque intent ID echoed in Play account/profile
 identifiers; the current client's temporary flow marker does not satisfy it.
 See the [backend contract](../backend/README.md) for schemas, failure states,
 environment isolation, acknowledgement deadlines and crash recovery.
+The internal worker permits at most eight normal attempts and three persistently
+counted reconciliation-only claims after exhaustion or deadline. A crashed claim
+still spends reconciliation budget; exhaustion routes to review after any active
+lease ends, without another external call or financial mutation.
 There is no live API, native account integration, production KMS wiring, spend
-mutation, consumption worker or refund/revocation worker. End-to-end implementation,
+mutation, deployed consumption scheduler or refund/revocation worker. End-to-end implementation,
 privacy/deletion flows and signed-device verification are required for production.
 `PurchaseService.REAL_PURCHASES_ENABLED` remains **false**.

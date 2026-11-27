@@ -31,14 +31,16 @@ The authoritative product/recovery/spend/refund contract is
   account bindings, reverse ownership and exact checkout-intent reservation.
 - `src/token_store.ts`: create-only AES-256-GCM envelopes with an injected KMS
   wrapper; authorized player-scoped and server outbox-scoped resolvers.
+- `src/consumption_worker.ts`, `src/consumption_outbox.ts`, `src/consumption_integrity.ts`:
+  internal leased outbox processing, read-only credit validation and Play reconciliation.
 - `src/purchase_credit_service.ts`: internal verify/persist/credit coordination;
-  no HTTP handler, native integration, consumption worker or deployment.
+  no HTTP handler, native integration or deployment.
 - `firestore.rules`: deny **every client read/write**, including authenticated
   owners. Future authenticated APIs return sanitized, owner-scoped projections.
   Admin SDK bypasses rules and needs separate IAM, authentication, authorization,
   amount validation and transaction enforcement. Client `admin` claims confer nothing.
 - `firebase.json`: localhost Firestore emulator only; no Functions deploy config,
-  real project mapping, `.firebaserc`, indexes or service account file.
+  real project mapping, `.firebaserc` or service account file. The outbox index is declared locally.
 - `.gdignore`: isolates backend dependencies/tests from Godot resource imports.
   No game/export settings are changed; final release packaging must explicitly
   verify that backend sources/dependencies are absent from shipped game assets.
@@ -130,14 +132,14 @@ the original ledger result, not today's balance, and cannot undo a refund or res
 consumption work. Raw tokens and arbitrary input fields are never stored or logged.
 
 The outbox contains only the approved metadata, not a raw token. Its matching
-protected token record is durable before the coordinator invokes credit. A future
-consume worker can use the server-only resolver without requiring an online player.
-No module performs Google/KMS calls inside transactions or consumes purchases.
+protected token record is durable before the coordinator invokes credit. The internal
+consume worker uses server-owned records without requiring an online player.
+No module performs Google/KMS calls inside transactions.
 
 ## Play verification and attribution
 
-`PlayClient` uses only `purchases.productsv2.getproductpurchasev2` for the catalog's
-fixed package. Tokens are path-encoded; redirects and transport retries are disabled.
+`PlayClient` uses `purchases.productsv2.getproductpurchasev2` for verification and
+`purchases.products.consume` for consumption, both for the catalog's fixed package. Tokens are path-encoded; redirects and transport retries are disabled.
 The total wait is bounded (default 10 seconds, maximum 30 seconds), including ADC.
 Timeout/network/429/5xx are retryable operational failures; 401/403 require operator
 credential/permission repair. Invalid requests/400/404/410 grant nothing. Errors
@@ -208,9 +210,9 @@ recoverable encrypted orphan and claimed intent; re-query Google and retry the s
 owner/intent/purchase. Crash after financial commit returns the original ledger
 result. Existing credits with missing envelopes are not silently repaired. Orphans
 do not prove fulfillment and must not be consumed. Background resolution requires
-consistent credited purchase + pending outbox + matching encrypted record and no
-tombstone; it derives UID/SKU from server records, not request metadata. Future
-workers must re-check current state and implement leases/reconciliation separately.
+consistent credited purchase, deterministic ledger, wallet, committed intent, both
+account-binding directions, pending outbox, matching encrypted record and no
+tombstone; it derives UID/SKU from server records, not request metadata.
 
 No deletion, TTL or automatic retention policy is installed. Retain unresolved
 records through recovery/consumption/refund handling; keep tombstones for the legally
@@ -218,11 +220,90 @@ approved period. Terminal-envelope/orphan retention, deletion workflow, backups 
 KMS key-version retention must be decided before activation. Never destroy a key
 version still needed by retained ciphertext.
 
+## Consumption worker and recovery
+
+`ConsumptionWorker.processConsumption(purchaseId)` and `processDueBatch(limit)` are
+internal server capabilities, not HTTP handlers or deployed schedules. They only
+write `consumptionOutbox`; purchase, token, ledger, wallet and ownership records
+remain immutable to this worker. Claiming a job never proves its credit is valid.
+The shared integrity reader validates committed credit, current purchase/wallet
+status, deterministic ledger invariants, catalog/environment, unique claimed
+intent, stable binding/reverse owner, tombstone absence and envelope context.
+Decryption verifies AES-GCM AAD and the approved purchase hash before Play access.
+Intent expiry is not compared with today's clock: Play completion must still fall
+within the original intent's issuance/completion window and reproduce the original
+acknowledgement deadline exactly. Missing or ambiguous attribution requires review.
+
+Outbox states remain `pending -> consumed | review_required`. Optional `leaseToken`,
+`leaseGeneration`, `leaseExpiresAt` support old leaseless records. A claim transaction
+reads before writing, increments safe integer generation/attempts, issues a random
+256-bit lease token and postpones `nextAttemptAt` to its 120-second lease expiry.
+Completion/retry requires the matching generation/token and a still-unexpired lease,
+checked again after transaction reads. Token/expiry are deleted on completion/retry;
+generation is retained as the monotonic fencing counter. Active leases are skipped;
+expired leases can be reclaimed. Malformed records/arithmetic route to review.
+
+At most eight normal attempts are permitted. Retry delay is
+`min(300000, 5000 * 2^min(attempts-1,6) * (1+jitter))` milliseconds, with injected
+jitter in [0,1], capped at the original deadline. The clock is injected for tests;
+production must supply a reliable server clock. Reconciliation-only claims are
+allowed after exhaustion or deadline: they cannot dispatch another consume.
+The optional persistent `reconciliationAttempts` counter defaults to zero for
+legacy records and must be a non-negative safe integer. A maximum of three such
+claims is allowed, independently of the eight normal attempts. Each claim spends
+one reconciliation unit atomically before any Google/KMS call; a crash or restart
+cannot restore that unit. After the third lease expires, or if no active lease
+remains with an exhausted budget, the next claim atomically enters review without
+resolving a token or calling Play. A legitimate active third lease can still finish
+successfully; competing claims cannot invalidate it. Terminal records are unchanged.
+Unresolved completed final attempts terminate in review; repeated crashes can no
+longer renew reconciliation indefinitely.
+
+Every claimed job first performs authoritative V2 verification. Valid purchased,
+consumed results establish consumption; acknowledgement alone does not. Pending,
+cancelled, refunded/partially refunded, malformed or identity-conflicting results
+require review. Invalid-token/auth failures also require review; timeout/network,
+429 and 5xx retry within the attempt/deadline policy. Deadline expiry is not evidence
+of refund and never changes a balance. Review has no operational requeue yet.
+
+Consume uses the fixed authenticated catalog/package POST, no request body and an
+explicit 2xx/empty-body result. The ADC adapter obtains headers then calls the
+underlying transport directly: neither Gaxios retries nor AuthClient's possible
+401/403 replay can resubmit Play requests. ADC/header completion after timeout is
+fenced by AbortSignal before dispatch. Errors never retain URL, headers or causes.
+The total per-call wait is at most 30 seconds, including ADC. Before each call the
+worker rechecks lease and critical records; POST requires over 30 seconds remaining
+before the purchase deadline and over 31 seconds of lease budget. Near-deadline jobs
+are deferred to reconciliation, rather than starting an over-budget mutation.
+
+A failed/ambiguous POST triggers fresh V2 reconciliation before any later retry.
+A crash after Google accepts but before local commit is recovered by the next
+claim's V2 read, without inferring success from an error. Local result writes are
+fenced and revalidate the original critical-record revisions. No network operation
+runs inside a Firestore transaction. This does not provide exactly-once external
+execution: a process pause after its last check, an in-flight request, or a remote
+state change can race with expiry/refund. Play and Firestore cannot commit atomically;
+refund reconciliation remains mandatory. This worker never credits or reverses coins.
+
+The due query uses `state ASC, nextAttemptAt ASC`, declared in
+`firestore.indexes.json` and referenced by `firebase.json`. Batch limits are 1..100;
+processing is sequential within a batch and independent workers compete through
+claims. Intent `purchaseId` lookup uses an automatic single-field index with limit 2.
+Run the focused emulator checks with `npm run build && npm run test:consumption`;
+`npm test` also includes existing auth, verifier, rules and atomic-credit regressions.
+Emulator tests exercise the query and index declaration, but do not prove production
+index enforcement/build readiness. Deny-all client rules remain unchanged.
+
+Tests use real localhost Firestore transactions and mocked Play/KMS only. No live
+purchases, credentials, deployment, scheduler, requeue or refund mutation is included.
+Logging infrastructure must redact token-bearing URLs and auth/KMS details before
+production activation. No token/lease collection TTL or deletion policy is installed.
+
 ## Integration requirements
 
 Production integration requires least-privilege server IAM, Google sign-in,
 native checkout attribution, production verifier/KMS wiring and transactional spend,
-durable retry scheduling, consumption, RTDN/polling, refund/review processing,
+durable retry scheduling, deployed consumption execution, RTDN/polling, refund/review processing,
 account deletion/export and explicit wallet selection. The foundation includes no
 Android Auth dependencies. Real purchases remain disabled.
 
@@ -236,5 +317,6 @@ Official references: [Admin ID tokens](https://firebase.google.com/docs/auth/adm
 [rules testing](https://firebase.google.com/docs/rules/unit-tests),
 [emulator setup](https://firebase.google.com/docs/emulator-suite/install_and_configure),
 [Play V2 schema](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2),
+[consume API](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products/consume),
 [pending/acknowledgement rules](https://developer.android.com/google/play/billing/integrate),
 [license-test timing](https://developer.android.com/google/play/billing/test).
