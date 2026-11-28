@@ -12,6 +12,7 @@ const paths = [
   "consumptionOutbox/purchase-a", "checkoutIntents/intent-a", "refunds/refund-a",
   "reviews/review-a", "tokenTombstones/purchase-a", "unrecognized/nested/path/document",
   "purchaseTokens/purchase-a", "accountBindings/owner-a", "bindingOwners/opaque-binding-a",
+  "apiRateLimits/private-limit",
 ];
 let env: RulesTestEnvironment;
 

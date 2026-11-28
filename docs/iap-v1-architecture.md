@@ -266,6 +266,22 @@ The internal worker permits at most eight normal attempts and three persistently
 counted reconciliation-only claims after exhaustion or deadline. A crashed claim
 still spends reconciliation budget; exhaustion routes to review after any active
 lease ends, without another external call or financial mutation.
+The backend includes an authenticated HTTP handler with strict JSON schemas,
+transactional per-UID request limits and read-only wallet/intent projections.
+It exclusively reuses the existing verification/credit coordinator; status queries
+make no Google/KMS calls and never equate missing credit with an unpaid purchase.
+The exported Functions entry remains closed with 503 until real production adapters
+and configuration are supplied. See the backend contract for routes and retry rules.
+HTTP transport security remains a mandatory OPEN production-release blocker:
+framework JSON parsing precedes the application callback, and local malformed-input
+tests demonstrate framework HTML errors without no-store and possible body-fragment
+reflection. Application JSON/redaction guarantees do not cover those errors. Do not
+enable real purchases or production adapters/endpoint publication until actual-runtime
+pre-handler response/log security is resolved and accepted. Future clients must treat
+non-JSON errors as ambiguous transport failures, never render/log their bodies or
+infer unpaid/no-credit, and retain the original purchase identity for status/retry.
+The disabled foundation can be reviewed independently of this unresolved release gate;
+there is no automatic repository deployment workflow or enabled purchase path.
 There is no live API, native account integration, production KMS wiring, spend
 mutation, deployed consumption scheduler or refund/revocation worker. End-to-end implementation,
 privacy/deletion flows and signed-device verification are required for production.

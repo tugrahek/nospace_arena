@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import type { DecodedIdToken } from "firebase-admin/auth";
-import { AuthenticationError, requireGooglePrincipal } from "../src/auth.js";
+import { AuthenticationError, AuthenticationUnavailableError, requireGooglePrincipal } from "../src/auth.js";
 import type { TokenVerifier } from "../src/auth.js";
 
 function claims(provider = "google.com", uid = "owner-a"): DecodedIdToken {
@@ -63,7 +63,7 @@ test("rejects anonymous, password, custom and other-provider sessions", async ()
 });
 
 test("rejects empty, oversized and unsafe document UIDs", async () => {
-  for (const uid of ["", " ", "../owner", "a/b", ".", "..", "x".repeat(129)]) {
+  for (const uid of ["", " ", "../owner", "a/b", ".", "..", " owner", "owner\n", "__reserved__", "x".repeat(129)]) {
     await assert.rejects(requireGooglePrincipal("Bearer token", accepting(claims("google.com", uid))), AuthenticationError);
   }
 });
@@ -77,4 +77,27 @@ test("real Admin SDK rejects an unsigned forged Google token without credentials
   } finally {
     await deleteApp(app);
   }
+});
+
+test("transient Admin infrastructure errors remain distinct and sanitized", async () => {
+  for (const code of ["auth/internal-error", "auth/network-request-failed", "app/network-error",
+    "auth/certificate-fetch-failed", "auth/too-many-requests", "ETIMEDOUT"]) {
+    await assert.rejects(requireGooglePrincipal("Bearer private-token", {
+      async verifyIdToken() { throw Object.assign(new Error("private-url-and-token"), { code }); },
+    }), (error: unknown) => {
+      assert.ok(error instanceof AuthenticationUnavailableError);
+      assert.equal(error.message, "authentication-unavailable");
+      assert.equal(JSON.stringify(error).includes("private"), false);
+      return true;
+    });
+  }
+});
+
+test("bound authorization length before Admin and preserve revoked-token rejection", async () => {
+  let calls = 0;
+  const verifier: TokenVerifier = { async verifyIdToken() { calls++; throw { code: "auth/id-token-revoked" }; } };
+  await assert.rejects(requireGooglePrincipal(`Bearer ${"x".repeat(8192)}`, verifier), AuthenticationError);
+  assert.equal(calls, 0);
+  await assert.rejects(requireGooglePrincipal("Bearer revoked", verifier), AuthenticationError);
+  assert.equal(calls, 1);
 });

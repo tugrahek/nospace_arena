@@ -2,7 +2,10 @@
 
 Local-only TypeScript/Firebase foundation, **not a payment service**. No Firebase
 project is provisioned or selected, no credentials are included, and nothing is
-deployed. No Functions handlers are exported or configured for deployment.
+deployed. A Functions v2 HTTP entry and a dependency-injected authenticated API are
+included. The exported entry deliberately returns `503 service-not-configured`:
+production Admin/Play/KMS composition is not installed. No environment variable
+can enable a mock provider or bypass this gate.
 `PurchaseService.REAL_PURCHASES_ENABLED=false` remains unchanged in the game.
 The authoritative product/recovery/spend/refund contract is
 [the IAP architecture](../docs/iap-v1-architecture.md).
@@ -29,18 +32,23 @@ The authoritative product/recovery/spend/refund contract is
   the optional Google adapter lazily uses ADC and has no credentials in source.
 - `src/account_binding.ts`: Admin-verified principal provenance, random stable
   account bindings, reverse ownership and exact checkout-intent reservation.
+- `src/api.ts`, `api_contracts.ts`, `api_limits.ts`, `wallet_queries.ts`: exact JSON
+  contracts, authenticated owner-scoped queries and persistent transactional limits.
+- `src/functions.ts`: single `walletApi` v2 `onRequest`, no router or permissive CORS.
+  Transport wiring is separate from the injected test handler and remains closed.
 - `src/token_store.ts`: create-only AES-256-GCM envelopes with an injected KMS
   wrapper; authorized player-scoped and server outbox-scoped resolvers.
 - `src/consumption_worker.ts`, `src/consumption_outbox.ts`, `src/consumption_integrity.ts`:
   internal leased outbox processing, read-only credit validation and Play reconciliation.
 - `src/purchase_credit_service.ts`: internal verify/persist/credit coordination;
-  no HTTP handler, native integration or deployment.
+  exclusively reused by the HTTP verification boundary; no native integration or deployment.
 - `firestore.rules`: deny **every client read/write**, including authenticated
   owners. Future authenticated APIs return sanitized, owner-scoped projections.
   Admin SDK bypasses rules and needs separate IAM, authentication, authorization,
   amount validation and transaction enforcement. Client `admin` claims confer nothing.
-- `firebase.json`: localhost Firestore emulator only; no Functions deploy config,
-  real project mapping, `.firebaserc` or service account file. The outbox index is declared locally.
+- `firebase.json`: localhost Firestore/Functions emulators and Functions source/runtime
+  declaration; no real project mapping, `.firebaserc` or service account file.
+  The outbox index is declared locally. Configuration is not deployment authorization.
 - `.gdignore`: isolates backend dependencies/tests from Godot resource imports.
   No game/export settings are changed; final release packaging must explicitly
   verify that backend sources/dependencies are absent from shipped game assets.
@@ -64,6 +72,7 @@ tombstone creation remain future work; any existing token tombstone blocks credi
 | `accountBindings/{uid}` | Immutable random account binding, UID/package/environment |
 | `bindingOwners/{binding}` | Reverse unique binding ownership; never assigned to another UID |
 | `purchaseTokens/{purchaseId}` | Encrypted token envelope, immutable canonical ownership metadata |
+| `apiRateLimits/{hash}` | Server-only UID/bucket fixed-window request counter; no token data |
 
 `purchaseId` is SHA-256 of the UTF-8 JSON tuple `[packageName, purchaseToken]`;
 the raw token is needed only in future server-only protected storage for Play calls,
@@ -171,7 +180,7 @@ still inject the real owned-project Admin Auth, not a fake verifier. Claims carr
 UID field; UID always comes from verified Auth. Request values are snapshotted before
 awaiting verification, preventing token/SKU substitution while Google is in flight.
 
-`createCheckoutIntent` is internal, not a client-callable route. It issues a random
+`createCheckoutIntent` is internal and is reused by the authenticated issuance route. It issues a random
 256-bit stable account binding and a separate random 256-bit intent ID; the reverse
 record enforces unique immutable ownership. Intent fields: intentId, uid,
 accountBinding, packageName, sku, environment, status, createdAt, expiresAt and optional
@@ -185,7 +194,8 @@ There is no cancellation/reassignment API in this foundation.
 account binding AND `obfuscatedProfileId` to the exact intent ID. The Play response
 must echo both. A stable account ID alone cannot prove a particular checkout. The
 current Billing bridge only sends a per-flow account marker, so it is intentionally
-incompatible and yields no credit. Native and endpoint work require separate scope.
+incompatible and yields no credit. Native work and production endpoint activation
+require separate scope.
 
 ## Protected token persistence and crash recovery
 
@@ -300,6 +310,183 @@ Logging infrastructure must redact token-bearing URLs and auth/KMS details befor
 production activation. No token/lease collection TTL or deletion policy is installed.
 
 ## Integration requirements
+
+### Authenticated HTTP contracts
+
+`createApi` is dependency injected for local tests only. It validates an explicitly
+pinned demo/test database. Production mode rejects construction until real owned-project
+Admin/Play/KMS adapters are provided in a separately reviewed composition. The exported
+`walletApi` function has **no handler installed** and returns a sanitized, non-cacheable
+503 without initializing credentials or making Google/KMS calls. This is not a live
+payment endpoint; the production gate and `REAL_PURCHASES_ENABLED=false` are independent.
+
+All operational routes require one Bearer Firebase ID token, bounded to 8192 UTF-8
+bytes including the scheme, verified with Admin `verifyIdToken(token, true)` and
+`google.com` as the current provider. Forged structural principals confer no authority.
+Known transient Auth/credential infrastructure errors return 503, distinct from
+invalid/expired/revoked/disabled or wrong-provider authentication (401). No request
+can supply UID, amount, package, environment, verification result or KMS configuration.
+
+| Method/path | Exact request | Response (200) |
+| --- | --- | --- |
+| POST `/v1/account-binding` | `{}` | `{accountBinding}`; stable initialization without a wallet or intent |
+| POST `/v1/checkout-intents` | `{sku}` | `{intentId,sku,obfuscatedAccountId,obfuscatedProfileId,expiresAt}` |
+| POST `/v1/purchases/verify` | `{intentId,sku,purchaseToken}` | `{outcome}` for pending/cancelled/review, or `{outcome,credit}` for credited/already_credited |
+| GET `/v1/paid-wallet` | No body/query | `{paidBalance,version,status,updatedAt}` |
+| GET `/v1/checkout-intents/{intentId}/status` | No body/query | `{intentId,intentStatus,expiresAt,wallet,historicalCredit,purchaseStatus,consumptionStatus}` |
+
+Intents retain their existing 15-minute payment-completion window. Each issuance
+creates a new intent; a lost issuance response can leave an unused open intent.
+Never substitute a new intent for an already-started payment. Future native Billing
+must pass **both** the stable `obfuscatedAccountId` and exact `obfuscatedProfileId`.
+Timestamps are UTC ISO strings; a missing wallet projects active zero/version=0 and
+updatedAt=null without writing a wallet. Malformed records return unavailable,
+never a fabricated zero balance. Negative paid debt remains possible under the model.
+
+Status is a single read-only Firestore snapshot. It validates owner, binding,
+deployment, catalog, purchase, original ledger, outbox and wallet consistency using
+shared validators. Historical credit is the original result, distinct from the current
+wallet, purchase status and consumption status. Nullable credit/status fields mean
+**no committed credit observed**, never "unpaid", "cancelled" or "safe to repurchase".
+Open/claimed/cancelled intents are observable by their owner; malformed states fail
+closed. Status does not query Google, decrypt tokens, create credit, claim a job,
+invoke a worker or requeue anything. Google payment state can have changed since
+the last server observation; this is not a fresh entitlement/refund verification.
+
+Only `PurchaseCreditService` verifies and credits; no new financial writer exists.
+Parallel successful submissions may all say `credited` with the same stable result,
+or return `already_credited`; the ledger/wallet mutation still happens once. Preserve
+the same owner/intent/SKU/token on retry. An HTTP timeout/503 is **ambiguous** about
+payment and credit, including a lost response after commit. Query status, then retry
+the same claim with bounded backoff; do not create another purchase. Pending/cancelled
+outcomes are not persisted as authoritative payment states by this API.
+
+Requests use exact paths/methods, application/json (optional UTF-8 charset), strict
+primitive types and exact schemas. Unknown keys, unsafe IDs, unsupported SKUs,
+compressed input and malformed UTF-8/JSON are rejected. GET bodies and all query
+strings are rejected. Actual raw body bytes, not Content-Length or parsed objects,
+are capped at 32768; tokens remain capped at 16384 characters. Every application
+response has Cache-Control: no-store. CORS is disabled; CORS is not authentication.
+No tokens, credentials, external URLs, causes or raw errors enter application logs,
+errors or projections. Keep framework/platform body parsing and access/error logging
+under a separate production redaction review: they run outside this application.
+The localhost Functions smoke test confirms that truncated JSON is handled by the
+framework before this callback and produces a framework parser stack in its logs.
+The tested truncated sample does not reflect its secret, but that does not establish
+redaction for arbitrary malformed payloads. A separate localhost probe, after first
+confirming the configured closed entry returns 503, received framework-generated
+400 HTML without Cache-Control: no-store for non-JSON input labelled application/json.
+Thus the application's JSON/no-store envelope does not cover pre-handler failures.
+This transport acceptance gap remains open; do not describe
+all ingress errors as sanitized or activate the endpoint until it is resolved.
+
+### Mandatory production-release blocker: HTTP transport security (OPEN)
+
+The installed firebase-tools 15.34.2 emulator runtime installs its own
+`bodyParser.json` middleware before the route calling `runHTTPS`. The SDK's
+firebase-functions 7.4.0 public `HttpsOptions` has no parser-disable, pre-parser or
+raw-body middleware hook. An Express error handler inside onRequest therefore cannot
+catch parser failures above it. Changing content types, patching node_modules or
+relying on an undocumented runtime hook is not an accepted remedy. No such patch,
+new infrastructure or dependency is included.
+
+Targeted local tests use only synthetic body/Authorization canaries. With the
+development runtime, two of five malformed bodies reflected their short body canary
+in framework-generated HTML 400 responses. The earlier truncated-only check was
+insufficient to establish body redaction. No Authorization canary was observed in
+the tested responses or captured logs; no body canary was observed in the completed
+development log, which did contain parser stacks. These observations are bounded
+to the tested shapes and local framework, not a universal redaction guarantee.
+Repeating the five samples with NODE_ENV=production suppressed body-canary reflection
+in all five responses; no Authorization/body canary was found in captured completed
+stdout/stderr logs. However, all five still returned HTML 400 without no-store.
+This supported environment setting is a partial detail-suppression measure, not a
+complete transport fix; no runtime configuration was changed in the application.
+
+Malformed external requests run before the callback; the exported callback also
+has no production adapters and can only return the closed-entry response. Emulator
+document snapshots/revisions were unchanged across malformed requests. Direct
+handler tests independently assert zero credit/Play/KMS invocations for malformed
+input. Every tested application-generated error family (400/401/404/405/413/415/429/503)
+uses sanitized JSON and no-store, including Auth outages and unexpected exceptions.
+These application guarantees do not extend to framework-generated errors.
+
+**Release gate:** do not enable real purchases, connect real production adapters,
+or publish a production payment endpoint until pre-handler response/log redaction,
+JSON/error handling, cache prevention and ingress limits are explicitly resolved
+and accepted against the actual deployment runtime. NODE_ENV=production is not a
+complete remedy for JSON/no-store requirements. Managed-cloud behavior has not been
+tested or assumed equivalent to the local emulator. The transport issue remains OPEN.
+
+The disabled API foundation may be reviewed/merged with this release blocker retained:
+production-mode handler construction rejects, the sole exported entry is closed,
+and the repository contains no automatic deployment workflow or deploy npm script.
+The Functions source declaration is deployable configuration, not a deployment trigger
+or authorization. No .firebaserc project mapping is present. Real purchases remain
+disabled. This distinction does not mark transport security resolved or authorize Git.
+
+`test/http_transport_review.test.ts` retains parser-order, canary characterization,
+unchanged-document/revision, zero-service-call and application-error-envelope checks.
+It also runs through `test:api:run`. A focused run can execute it with
+`dist/test/functions.test.js` under localhost Firestore/Functions emulators; repeat
+with NODE_ENV=production to evaluate that partial mitigation. Canary findings are
+ignored `.cache/step34d2-transport-findings*.json` artifacts. If setting
+NOSPACE_TRANSPORT_REVIEW_LOG, point it at the captured `.cache/` emulator stdout/stderr
+file, then scan the **completed** log after emulator exit; a live parent log may be
+buffered. Without this setting, log findings are null, not claims of no exposure.
+Do not enable CLI DEBUG environment dumps or introduce real credentials/tokens for
+these tests. The previous full regression remains a runtime baseline; these are
+focused transport checks, not a new managed-production certification.
+
+Future native/HTTPS clients must check HTTP status and Content-Type before decoding
+JSON, bound response bytes, and map HTML/non-JSON/malformed responses to a generic
+localized transport/unknown outcome. Never render, persist or log an external error
+body, HTML preview, Authorization header or purchase token. Do not clear a purchase
+queue, create a replacement checkout, infer unpaid/no-credit, or sign out solely
+because a platform error was non-JSON. Keep the original account/intent/SKU/token
+identity; after reconnect, query authenticated status and retry the same claim with
+bounded backoff and validated/bounded Retry-After. Missing credit and network errors
+remain ambiguous about payment. No client/native implementation is included here.
+
+Owned lookup failures for foreign/missing intents are identical `404 not-found`.
+Other public errors are fixed codes: 400 invalid-request, 401 unauthenticated,
+405 method-not-allowed, 413 request-too-large, 415 unsupported-media-type,
+429 rate-limited, and 503 temporarily-unavailable/authentication-unavailable.
+Unconfigured entry returns 503 service-not-configured. 429 includes Retry-After
+seconds to the next window; 503 includes a conservative 5-second Retry-After.
+Review is a safe domain outcome, not a durable support queue or financial success.
+
+### Persistent request limits and operations
+
+The server clock defines UTC-aligned fixed minutes (`floor(epochMs/60000)`). Limits
+per verified UID are binding=10, intent creation=5, verification=10, and **combined**
+wallet/status reads=60. Boundary bursts can reach twice the per-minute allowance
+across adjacent windows; this is not a sliding window. Accepted requests spend a
+slot before endpoint work, including later 404/provider/storage failures. Malformed
+requests rejected before the limiter do not spend a slot. Retries also spend slots.
+
+`apiRateLimits/{SHA256(JSON(["api-limit",uid,bucket]))}` stores only uid, bucket,
+window and count. A real transaction checks shape/range/ownership and increments
+within the bucket limit; new processes and concurrent requests cannot reset it.
+Backward-window clocks, corrupt/unsafe counters and storage failures fail closed
+with 503. The limiter creates no wallet/ledger/outbox state. Deny-all client rules
+also cover these records. No TTL/cleanup is enabled: retention and deletion require
+an approved operational policy. Never delete an active/future-window counter;
+deleting an active record restores capacity. Retain expired windows until the
+approved clock-skew margin has passed. One document per UID/bucket is overwritten
+on the next window, without an ever-growing per-minute collection.
+
+Unauthenticated/invalid-payload traffic still needs platform abuse protection;
+UID limits alone do not cap ingress or identity-verification cost. The closed function
+declares maxInstances=2, concurrency=10 and timeoutSeconds=120. Production requires
+capacity/load decisions, App Check/edge abuse policy and logging/credential redaction;
+these options are not a bill cap or a complete anti-abuse system.
+
+`npm run build && npm run test:api` runs real localhost Firestore/Functions emulators,
+injected Auth/Play/KMS transport tests and an HTTP/closed-entry smoke check. There is
+no Auth emulator bypass accepted by production. `npm test` includes this suite after
+the existing sequential regression suites. Disable CLI debug verbosity when running
+tests in an environment carrying credentials; generated logs are ignored/private.
 
 Production integration requires least-privilege server IAM, Google sign-in,
 native checkout attribution, production verifier/KMS wiring and transactional spend,

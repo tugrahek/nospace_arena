@@ -62,18 +62,40 @@ export async function createCheckoutIntent(db: Firestore, principal: WalletPrinc
 }
 
 /** Rechecks server documents on every attempt; caller cannot supply an intent object. */
-async function readIntent(tx: Transaction, db: Firestore, principal: WalletPrincipal,
-  intentId: string, sku: CoinSku, deployment: WalletDeployment): Promise<CheckoutIntent> {
+export async function readIntent(tx: Transaction, db: Firestore, principal: WalletPrincipal,
+  intentId: string, sku: CoinSku, deployment: WalletDeployment, allowCancelled = false): Promise<CheckoutIntent> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  if (!isOpaqueId(intentId)) throw new VerificationError("invalid-request");
   const binding = await readBinding(tx, db, principal, deployment);
   const value: unknown = (await tx.get(db.doc(`checkoutIntents/${intentId}`))).data();
   if (!binding || !isRecord(value) || value.intentId !== intentId || value.uid !== principal.uid ||
       value.sku !== sku || value.environment !== deployment.environment || value.packageName !== ANDROID_PACKAGE ||
-      value.accountBinding !== binding || typeof value.status !== "string" || !["open", "claimed"].includes(value.status) ||
+      value.accountBinding !== binding || typeof value.status !== "string" ||
+      !(allowCancelled ? ["open", "claimed", "cancelled"] : ["open", "claimed"]).includes(value.status) ||
       !(value.createdAt instanceof Timestamp) || !(value.expiresAt instanceof Timestamp) ||
       value.expiresAt.toMillis() <= value.createdAt.toMillis() ||
-      (value.status === "open" && value.purchaseId !== undefined) ||
+      ((value.status === "open" || value.status === "cancelled") && value.purchaseId !== undefined) ||
       (value.status === "claimed" && !isOpaqueId(value.purchaseId))) throw new VerificationError("review-required");
   return Object.freeze(value as unknown as CheckoutIntent);
+}
+
+/** Stable idempotent binding initialization without issuing an unused checkout intent. */
+export async function getOrCreateAccountBinding(db: Firestore, principal: WalletPrincipal,
+  deployment: WalletDeployment): Promise<string> {
+  assertGooglePrincipal(principal);
+  assertDeployment(db, deployment);
+  const candidate = randomBytes(32).toString("hex");
+  return db.runTransaction(async (tx) => {
+    const existing = await readBinding(tx, db, principal, deployment);
+    if (existing) return existing;
+    const reverse = db.doc(`bindingOwners/${candidate}`);
+    if ((await tx.get(reverse)).exists) throw new VerificationError("ownership-conflict");
+    const owner = { uid: principal.uid, packageName: ANDROID_PACKAGE, environment: deployment.environment };
+    tx.create(db.doc(`accountBindings/${principal.uid}`), { ...owner, binding: candidate });
+    tx.create(reverse, owner);
+    return candidate;
+  });
 }
 
 /** Authorized read-only lookup; stable account ID alone never proves an exact intent. */

@@ -1,7 +1,9 @@
 {
   "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
+  "functions": [{ "source": ".", "codebase": "wallet-api", "runtime": "nodejs24", "ignore": ["node_modules", ".cache", ".git", "test", "dist/test", "*-debug.log*", ".env*"] }],
   "emulators": {
     "firestore": { "host": "127.0.0.1", "port": 8080 },
+    "functions": { "host": "127.0.0.1", "port": 5001 },
     "ui": { "enabled": false },
     "singleProjectMode": true
   }
