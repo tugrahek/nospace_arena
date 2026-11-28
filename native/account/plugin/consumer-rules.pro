@@ -1,0 +1,1 @@
+-keep class com.tugrahek.nospace.auth.NoSpaceAccountPlugin { *; }

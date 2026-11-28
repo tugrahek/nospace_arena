@@ -29,6 +29,7 @@ AudioManager="*res://scripts/autoload/AudioManager.gd"
 SeedManager="*res://scripts/autoload/SeedManager.gd"
 AdsService="*res://scripts/monetization/ads_service.gd"
 PurchaseService="*res://scripts/monetization/purchase_service.gd"
+AccountService="*res://scripts/autoload/AccountService.gd"
 
 [display]
 
@@ -41,7 +42,7 @@ window/handheld/orientation=1
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/gut/plugin.cfg", "res://addons/admob/plugin.cfg", "res://addons/GodotGooglePlayBilling/plugin.cfg")
+enabled=PackedStringArray("res://addons/gut/plugin.cfg", "res://addons/admob/plugin.cfg", "res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/NoSpaceAccount/plugin.cfg")
 
 [gui]
 

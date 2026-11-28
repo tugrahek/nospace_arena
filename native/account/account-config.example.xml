@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nonfunctional placeholders only. Never put real configuration in this example. -->
+<resources>
+    <string name="nospace_firebase_project_id" translatable="false">YOUR_PROJECT_ID</string>
+    <string name="nospace_firebase_app_id" translatable="false">YOUR_ANDROID_FIREBASE_APP_ID</string>
+    <string name="nospace_firebase_api_key" translatable="false">YOUR_FIREBASE_MOBILE_API_KEY</string>
+    <string name="nospace_web_client_id" translatable="false">YOUR_WEB_OAUTH_CLIENT_ID</string>
+</resources>

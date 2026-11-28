@@ -1,5 +1,9 @@
 # Android integration notes
 
+The optional first-party [native account boundary](android-account-integration.md)
+documents its source build, pinned dependencies, fail-closed configuration and
+pending physical Google/Firebase acceptance. It does not enable real purchases.
+
 Upload-key preflight and the optional credential-safe post-export signer are
 documented in [Android upload signing](android-upload-signing.md). Both original
 APK/unsigned-AAB profiles remain unchanged; no owner key is provisioned here.
