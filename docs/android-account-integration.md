@@ -10,6 +10,10 @@ The purchase gate remains `REAL_PURCHASES_ENABLED=false`. The backend entry is
 closed and the [mandatory HTTP transport release blocker](../backend/README.md#mandatory-production-release-blocker-http-transport-security-open)
 remains OPEN. Native account availability does not authorize activating payments.
 
+The optional [authenticated API client foundation](backend-api-client.md) reuses
+AccountService without a new autoload or a production origin. It adds no native
+authentication, Billing/recovery or Store behavior.
+
 ## Reproducible build and export
 
 1. Install Godot 4.6.3's matching Android Gradle template using the existing project
