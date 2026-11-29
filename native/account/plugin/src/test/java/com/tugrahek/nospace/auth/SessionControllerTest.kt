@@ -55,6 +55,42 @@ class SessionControllerTest {
         initialize(); session.signIn(2, 1); port.succeedSignIn("owner-a")
     }
 
+    @Test fun recoveryGateNeverAcceptsCachedColdStartIdentity() {
+        port.owner = "stale-owner"; port.allowed = true; initialize()
+        val gate = RecoverySessionGate(session::recoveryPrincipal)
+        assertThrows(RecoveryFailure::class.java) { gate.acquire() }
+        session.signIn(2, 1); port.succeedSignIn("owner-a")
+        val lease = gate.acquire()
+        assertEquals("owner-a", lease.principal.owner)
+        port.owner = "replaced-sdk-user"
+        assertThrows(RecoveryFailure::class.java) { gate.check(lease) }
+    }
+
+    @Test fun recoveryLeaseRevokesBeforeFailedLogoutJournalAndOverlappingCleanup() {
+        signIn()
+        val gate = RecoverySessionGate(session::recoveryPrincipal)
+        val lease = gate.acquire()
+        port.journalHealthy = false
+        session.logout(3, 2)
+        assertThrows(RecoveryFailure::class.java) { gate.check(lease) }
+        assertThrows(RecoveryFailure::class.java) { gate.acquire() }
+        port.clearResult!!(false)
+        assertThrows(RecoveryFailure::class.java) { gate.acquire() }
+    }
+
+    @Test fun activityRecreationRetainsAccountButInvalidatesOldStorageLease() {
+        signIn()
+        val gate = RecoverySessionGate(session::recoveryPrincipal)
+        val lease = gate.acquire()
+        val signOuts = port.signOuts
+        session.detach(binding)
+        assertThrows(RecoveryFailure::class.java) { gate.check(lease) }
+        session.attach { events.add(it) }; session.restore(1, 1)
+        assertEquals("owner-a", gate.acquire().principal.owner)
+        assertEquals(signOuts, port.signOuts)
+        assertThrows(RecoveryFailure::class.java) { gate.check(lease) }
+    }
+
     @Test fun missingConfigurationDoesNotStartAnyCredentialOperation() {
         port.configured = false; initialize(); session.signIn(2, 1)
         assertEquals("unavailable", events.last().kind); assertEquals(0, port.starts)

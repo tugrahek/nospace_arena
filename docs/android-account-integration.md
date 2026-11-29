@@ -14,6 +14,10 @@ The optional [authenticated API client foundation](backend-api-client.md) reuses
 AccountService without a new autoload or a production origin. It adds no native
 authentication, Billing/recovery or Store behavior.
 
+The [native encrypted recovery store](purchase-recovery-store.md) is an internal,
+disabled storage foundation in the same AAR. It adds no Billing/coordinator wiring
+or engine-facing storage methods; cold-start explicit authentication is preserved.
+
 ## Reproducible build and export
 
 1. Install Godot 4.6.3's matching Android Gradle template using the existing project

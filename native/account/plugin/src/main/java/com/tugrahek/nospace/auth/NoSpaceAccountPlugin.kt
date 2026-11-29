@@ -23,6 +23,10 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         alive = true
         val port = Runtime.port ?: FirebaseSessionPort(activity.applicationContext).also { Runtime.port = it }
         val controller = Runtime.controller ?: SessionController(port).also { Runtime.controller = it }
+        if (Runtime.recovery == null) {
+            Runtime.recovery = AndroidRecoveryStore.create(activity.applicationContext,
+                RecoverySessionGate(controller::recoveryPrincipal))
+        }
         port.setActivity(activity)
         binding = controller.attach { event ->
             godot.runOnRenderThread {
@@ -52,6 +56,8 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     private object Runtime {
+        // Native-only, disabled deployment namespace. No JNI store API or Billing/coordinator wiring yet.
+        var recovery: PurchaseRecoveryStore? = null
         var port: FirebaseSessionPort? = null
         var controller: SessionController? = null
     }

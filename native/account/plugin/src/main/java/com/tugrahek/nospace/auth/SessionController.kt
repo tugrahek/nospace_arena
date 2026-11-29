@@ -27,6 +27,7 @@ internal class SessionController(private val port: SessionPort) {
     private var initialized = false
     // Volatile trust: only an accepted explicit sign-in in this process may set this UID.
     private var uid: String? = null
+    @Volatile private var recoveryTrust: RecoveryPrincipal? = null
     private var mutation: Stamp? = null
     private var pendingClears = 0
     private val clearing: Boolean get() = pendingClears > 0
@@ -59,6 +60,7 @@ internal class SessionController(private val port: SessionPort) {
             uid = null
             port.signOut()
         }
+        publishRecoveryTrust()
         event(request, "initialized")
     }
 
@@ -80,6 +82,7 @@ internal class SessionController(private val port: SessionPort) {
                 port.signOut(); event(request, "session_unavailable"); return@signIn
             }
             uid = candidate
+            publishRecoveryTrust()
             event(request, "signed_in")
         }
     }
@@ -87,6 +90,7 @@ internal class SessionController(private val port: SessionPort) {
     /** Invalidate process-local trust; safety never depends on journal or SDK cleanup durability. */
     fun logout(request: Long, nextGeneration: Long) {
         if (request <= 0 || nextGeneration <= generation) return
+        recoveryTrust = null
         generation = nextGeneration
         val journalOk = port.allowRestoration(false)
         invalidate()
@@ -122,9 +126,17 @@ internal class SessionController(private val port: SessionPort) {
     }
 
     private fun current(stamp: Stamp) = stamp.epoch == epoch && stamp.generation == generation && sink != null
+    /** Background storage reads only this volatile accepted stamp, never SDK cached identity alone. */
+    fun recoveryPrincipal(): RecoveryPrincipal? = recoveryTrust?.takeIf { port.currentUid() == it.owner }
+
+    private fun publishRecoveryTrust() {
+        recoveryTrust = uid?.takeIf { initialized && sink != null && mutation == null && !clearing }
+            ?.let { RecoveryPrincipal(it, generation, epoch) }
+    }
     private fun event(request: Long, kind: String) { sink?.invoke(AccountEvent(request, generation, kind, uid.orEmpty())) }
 
     private fun invalidate() {
+        recoveryTrust = null
         epoch++
         tokens.clear()
         if (mutation != null) port.allowRestoration(false)
