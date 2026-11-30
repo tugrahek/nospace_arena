@@ -49,7 +49,7 @@ class RecoveryCryptoTest {
         val encoded = RecoveryCodec.encode(valid)
         assertArrayEquals(encoded, RecoveryCodec.encode(RecoveryCodec.decode(encoded)))
         fixture.expect { RecoveryCodec.decode(encoded + byteArrayOf(0)) }
-        val schema = encoded.clone(); schema[7] = 2
+        val schema = encoded.clone(); schema[7] = 3
         fixture.expect { RecoveryCodec.decode(schema) }
         val malformed = encoded.clone(); malformed[12] = 0xFF.toByte()
         fixture.expect { RecoveryCodec.decode(malformed) }

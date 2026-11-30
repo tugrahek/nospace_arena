@@ -8,6 +8,9 @@ import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
+import java.util.concurrent.Executors
+import java.util.concurrent.Executor
+import org.json.JSONObject
 
 /** Production-only v2 plugin; no test transport, fake session or credential logging path. */
 class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
@@ -16,7 +19,8 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     @Volatile private var alive = false
     override fun getPluginName() = "NoSpaceAccount"
     override fun getPluginSignals() = setOf(SignalInfo("account_event", Long::class.javaObjectType,
-        Long::class.javaObjectType, String::class.java, String::class.java, String::class.java))
+        Long::class.javaObjectType, String::class.java, String::class.java, String::class.java),
+        SignalInfo("recovery_event", Long::class.javaObjectType, Long::class.javaObjectType, String::class.java, String::class.java))
 
     override fun onMainCreate(activity: Activity?): View? {
         if (activity == null) return null
@@ -24,8 +28,9 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         val port = Runtime.port ?: FirebaseSessionPort(activity.applicationContext).also { Runtime.port = it }
         val controller = Runtime.controller ?: SessionController(port).also { Runtime.controller = it }
         if (Runtime.recovery == null) {
-            Runtime.recovery = AndroidRecoveryStore.create(activity.applicationContext,
-                RecoverySessionGate(controller::recoveryPrincipal))
+            val gate = RecoverySessionGate(controller::recoveryPrincipal)
+            Runtime.recovery = AndroidRecoveryStore.create(activity.applicationContext, gate)
+            Runtime.recoveryController = RecoveryPluginController(Runtime.recovery!!, gate, Runtime.io, Executor { })
         }
         port.setActivity(activity)
         binding = controller.attach { event ->
@@ -33,12 +38,18 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
                 if (alive) emitSignal("account_event", event.request, event.generation, event.kind, event.uid, event.token)
             }
         }
+        Runtime.recoveryController?.attach({ event ->
+            if (alive) emitSignal("recovery_event", event.request, event.generation, event.kind, JSONObject(event.data).toString())
+        }, Executor { command -> godot.runOnRenderThread { command.run() } })
         return null
     }
 
     override fun onMainDestroy() {
         alive = false
-        if (Runtime.controller?.detach(binding) == true) Runtime.port?.setActivity(null)
+        if (Runtime.controller?.detach(binding) == true) {
+            Runtime.port?.setActivity(null)
+            Runtime.recoveryController?.detach()
+        }
     }
 
     /** Reattaches only process-local accepted metadata, without showing credential UI. */
@@ -51,13 +62,20 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun requestIdToken(request: Long, generation: Long, forceRefresh: Boolean) =
         onMain { it.token(request, generation, forceRefresh) }
 
+    /** Fixed operations and string array fields; no owner or arbitrary filesystem/configuration arguments. */
+    @UsedByGodot fun recovery(request: Long, generation: Long, operation: String, id: String, revision: Long, fields: Array<String>) {
+        main.post { if (alive) Runtime.recoveryController?.submit(request, generation, operation, id, revision, fields) }
+    }
+
     private fun onMain(action: (SessionController) -> Unit) {
         main.post { if (alive) Runtime.controller?.let(action) }
     }
 
     private object Runtime {
-        // Native-only, disabled deployment namespace. No JNI store API or Billing/coordinator wiring yet.
+        // Process-local accepted trust and serialized recovery IO; deployment remains disabled.
         var recovery: PurchaseRecoveryStore? = null
+        var recoveryController: RecoveryPluginController? = null
+        val io = Executors.newSingleThreadExecutor { task -> Thread(task, "NoSpaceRecovery").apply { isDaemon = true } }
         var port: FirebaseSessionPort? = null
         var controller: SessionController? = null
     }

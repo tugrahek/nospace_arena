@@ -18,6 +18,19 @@ var _configured: bool = false
 var _next_request: int = 0
 var _active: Dictionary = {}
 var _http: Node
+var _attempt_permit: Callable
+
+
+## A verify/status dispatch requires a durable coordinator permit, including authentication retries.
+func configure_attempt_permit(handler: Callable) -> bool:
+	if is_inside_tree() or _attempt_permit.is_valid() or not handler.is_valid(): return false
+	_attempt_permit = handler
+	return true
+
+
+## Cancels local delivery; it does not roll back any remote financial operation.
+func cancel() -> void:
+	if not _active.is_empty(): _cancel()
 
 
 ## Injection is pre-tree only and limited to a reserved, non-production mock origin.
@@ -92,6 +105,7 @@ func checkout_status(intent_id: Variant) -> int:
 func _start(operation: StringName, fields: Dictionary) -> int:
 	if not is_available() or not _active.is_empty() or not is_instance_valid(_account) or not _account.is_available(): return 0
 	var dto: Dictionary = Contracts.request(operation, fields)
+	if operation in [&"verify", &"status"] and not _attempt_permit.is_valid(): return 0
 	var uid: String = _account.current_uid()
 	if dto.is_empty() or uid.is_empty() or _next_request >= Contracts.MAX_SAFE_INTEGER: return 0
 	_next_request += 1
@@ -177,14 +191,23 @@ func _dispatch(token: String) -> void:
 	if not _current():
 		_cancel()
 		return
+	_active.attempt += 1
+	var request: int = _active.request
+	var attempt: int = _active.attempt
+	if _active.operation in [&"verify", &"status"]:
+		var allowed: Variant = await _attempt_permit.call(request, attempt, _active.operation, _active.dto.fields.duplicate(true))
+		if _active.is_empty() or _active.request != request or _active.attempt != attempt: return
+		if not _current():
+			_cancel()
+			return
+		if not allowed is bool or not allowed:
+			_finish(&"permit_unavailable")
+			return
 	_http = _factory.call() if _factory.is_valid() else new_http_request()
 	if _http == null or _http.get_parent() != null:
 		_finish(&"transport_unknown")
 		return
 	add_child(_http)
-	_active.attempt += 1
-	var request: int = _active.request
-	var attempt: int = _active.attempt
 	_http.request_completed.connect(_on_http_completed.bind(request, attempt), CONNECT_ONE_SHOT)
 	var headers: PackedStringArray = ["Authorization: Bearer " + token, "Accept: application/json"]
 	var dto: Dictionary = _active.dto

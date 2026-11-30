@@ -18,6 +18,7 @@ signal operation_failed(token: int, reason: StringName)
 signal restore_completed(token: int)
 signal recovery_requested
 signal availability_changed(available: bool)
+signal coin_observed(entry: Dictionary, context: Dictionary)
 
 
 ## Initializes the backend. The default has no purchasing capability.
@@ -33,6 +34,19 @@ func query_products(token: int) -> void:
 ## Starts a purchase of an exact catalog ID.
 func purchase(token: int, _product_id: StringName) -> void:
 	operation_failed.emit(token, &"backend_unavailable")
+
+
+## Authenticated consumables require an immutable durable checkout context.
+func purchase_attributed(token: int, _product_id: StringName, _context: Dictionary) -> void:
+	operation_failed.emit(token, &"backend_unavailable")
+
+
+func checkout_offer(_product_id: StringName) -> Dictionary:
+	return {}
+
+
+func finish_coin_flow(_token: int) -> void:
+	pass
 
 
 ## Streams non-consumable transactions/untrusted coin candidates, then restore_completed.

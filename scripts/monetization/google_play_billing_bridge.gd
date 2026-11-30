@@ -8,6 +8,26 @@ var _client: Node
 var _links: Dictionary = {}
 var _session: String = Crypto.new().generate_random_bytes(SESSION_NONCE_BYTES).hex_encode()
 var _purchase_sequence: int = 0
+var _coin_observer: Callable
+var _coin_contexts: Dictionary = {}
+
+
+## Installed once by the consumable coordinator path; unmatched purchases remain recovery candidates.
+func set_coin_observer(observer: Callable) -> void:
+	_coin_observer = observer
+	if _client != null and observer.is_valid() and not _links.has(&"on_purchase_updated"):
+		_link(&"on_purchase_updated", _route_coin.bind(Callable()))
+
+
+func purchase_attributed(id: StringName, offer: Dictionary, context: Dictionary, completed: Callable) -> Dictionary:
+	if not BackendApiContracts.opaque(context.get("binding")) or not BackendApiContracts.opaque(context.get("profile")):
+		return {"response_code": -1}
+	if _coin_contexts.size() >= 128 or _coin_contexts.has(context.profile): return {"response_code": -1}
+	_coin_contexts[context.profile] = context.duplicate(true)
+	_link(&"on_purchase_updated", _route_coin.bind(completed))
+	_client.set_obfuscated_account_id(context.binding)
+	_client.set_obfuscated_profile_id(context.profile)
+	return _client.purchase(String(id), offer.purchase_option_id, offer.get("offer_id", "") if offer.get("offer_id") != null else "")
 
 
 ## Desktop execution never constructs the vendor JNI client.
@@ -22,6 +42,7 @@ func initialize(connected: Callable, failed: Callable, disconnected: Callable) -
 		return
 	if _client == null:
 		_client = Client.new()
+	if _coin_observer.is_valid(): _link(&"on_purchase_updated", _route_coin.bind(Callable()))
 	_link(&"connected", connected)
 	_link(&"connect_error", failed)
 	_link(&"disconnected", disconnected)
@@ -53,6 +74,8 @@ func finish_purchase() -> void:
 	_unlink(&"on_purchase_updated")
 	if _client != null:
 		_client.set_obfuscated_account_id("")
+		_client.set_obfuscated_profile_id("")
+		if _coin_observer.is_valid(): _link(&"on_purchase_updated", _route_coin.bind(Callable()))
 
 
 ## Owned queries provide untrusted recovery candidates, never proof of delivery.
@@ -69,10 +92,14 @@ func acknowledge(transaction_id: String, completed: Callable) -> void:
 
 ## Disconnects every owned listener and frees the otherwise unparented vendor Node.
 func shutdown() -> void:
+	_coin_observer = Callable()
 	if _client == null:
 		return
 	for signal_name: StringName in _links.keys():
 		_unlink(signal_name)
+	_client.set_obfuscated_account_id("")
+	_client.set_obfuscated_profile_id("")
+	_coin_contexts.clear()
 	_client.end_connection()
 	_client.free()
 	_client = null
@@ -91,6 +118,7 @@ func _unlink(signal_name: StringName) -> void:
 
 
 func _route_purchase(response: Dictionary, completed: Callable, marker: String) -> void:
+	_route_coin(response, Callable())
 	if response.get("response_code", -1) != Client.BillingResponseCode.OK:
 		completed.call(response)
 		return
@@ -111,3 +139,22 @@ func _route_purchase(response: Dictionary, completed: Callable, marker: String) 
 		var correlated: Dictionary = response.duplicate(true)
 		correlated["purchases"] = matching
 		completed.call(correlated)
+
+
+func _route_coin(response: Dictionary, completed: Callable) -> void:
+	if response.get("response_code", -1) != Client.BillingResponseCode.OK:
+		if completed.is_valid(): completed.call(response)
+		return
+	var entries: Variant = response.get("purchases", [])
+	if not entries is Array or not _coin_observer.is_valid(): return
+	for entry: Variant in entries:
+		if not entry is Dictionary: continue
+		var ids: Variant = entry.get("product_ids", [])
+		if not ids is Array and not ids is PackedStringArray: continue
+		var coin: bool = false
+		for id: Variant in ids:
+			if id is String and BackendApiContracts.COINS.has(id): coin = true
+		if not coin: continue
+		var candidate: Dictionary = PurchaseRecoveryContracts.candidate(entry)
+		var context: Dictionary = _coin_contexts.get(candidate.get("profile", ""), {})
+		_coin_observer.call(entry.duplicate(true), context.duplicate(true))

@@ -10,17 +10,21 @@ class MockClient:
 	signal query_purchases_response(response: Dictionary)
 	signal acknowledge_purchase_response(response: Dictionary)
 	var marker: String = ""
+	var profile: String = ""
 	var option_id: String = ""
 	var offer_id: String = ""
 	var queries: Array[Dictionary] = []
 	var owned_types: Array[int] = []
 	var ack_tokens: Array[String] = []
+	var launch_code: int = 0
 	func set_obfuscated_account_id(value: String) -> void:
 		marker = value
+	func set_obfuscated_profile_id(value: String) -> void:
+		profile = value
 	func purchase(_id: String, option: String, offer: String) -> Dictionary:
 		option_id = option
 		offer_id = offer
-		return {"response_code": 0}
+		return {"response_code": launch_code}
 	func query_product_details(ids: PackedStringArray, type: int) -> void:
 		queries.append({"ids": ids, "type": type})
 	func query_purchases(type: int) -> void:
@@ -96,3 +100,48 @@ func test_acknowledge_routes_purchase_token_and_keeps_single_listener() -> void:
 	assert_eq(results.size(), 2)
 	assert_eq(results[0]["token"], "first-token")
 	assert_eq(results[1]["token"], "second-token")
+
+
+func test_coin_attribution_is_exact_and_late_callbacks_keep_original_context() -> void:
+	var observed: Array[Dictionary] = []
+	_bridge.set_coin_observer(func(_entry: Dictionary, context: Dictionary) -> void: observed.append(context))
+	var first: Dictionary = {"binding": "b".repeat(64), "profile": "a".repeat(64), "flow": 7, "handle": "original"}
+	_bridge.purchase_attributed(&"coins_500", {"purchase_option_id": "buy", "offer_id": null}, first, Callable())
+	assert_eq(_client.marker, first.binding); assert_eq(_client.profile, first.profile)
+	assert_eq(_client.option_id, "buy"); assert_eq(_client.offer_id, "")
+	_bridge.finish_purchase()
+	assert_eq(_client.marker, ""); assert_eq(_client.profile, "")
+	var second: Dictionary = {"binding": "c".repeat(64), "profile": "d".repeat(64), "flow": 8}
+	_bridge.purchase_attributed(&"coins_500", {"purchase_option_id": "buy"}, second, Callable())
+	var entry: Dictionary = {"purchase_token": "synthetic-token", "quantity": 1, "purchase_state": 1,
+		"product_ids": ["coins_500"], "original_json": JSON.stringify({"obfuscatedAccountId": first.binding, "obfuscatedProfileId": first.profile})}
+	_client.on_purchase_updated.emit({"response_code": 0, "purchases": [entry]})
+	assert_eq(observed.size(), 1); assert_eq(observed[0].flow, 7); assert_eq(observed[0].handle, "original")
+	assert_eq(_bridge.purchase_attributed(&"coins_500", {"purchase_option_id": "buy"}, first, Callable()).response_code, -1)
+	entry.original_json = "{}"
+	_client.on_purchase_updated.emit({"response_code": 0, "purchases": [entry]})
+	assert_eq(observed.back(), {}, "missing attribution cannot inherit the active flow")
+	_bridge.finish_purchase(); assert_eq(_client.marker, ""); assert_eq(_client.profile, "")
+
+
+func test_coin_cancel_and_launch_failure_cleanup_both_identifiers() -> void:
+	_bridge.set_coin_observer(func(_e: Dictionary, _c: Dictionary) -> void: pass)
+	var context: Dictionary = {"binding": "b".repeat(64), "profile": "a".repeat(64)}
+	var completed: Callable = func(_r: Dictionary) -> void: _bridge.finish_purchase()
+	_bridge.purchase_attributed(&"coins_500", {"purchase_option_id": "buy"}, context, completed)
+	_client.on_purchase_updated.emit({"response_code": 1})
+	assert_eq(_client.marker, ""); assert_eq(_client.profile, "")
+	context.profile = "c".repeat(64); _client.launch_code = 6
+	var result: Dictionary = _bridge.purchase_attributed(&"coins_500", {"purchase_option_id": "buy"}, context, completed)
+	if result.response_code != 0: completed.call(result)
+	assert_eq(_client.marker, ""); assert_eq(_client.profile, "")
+
+
+func test_idle_owned_pending_update_reaches_observer_without_another_checkout_launch() -> void:
+	var observed: Array[Dictionary] = []
+	_bridge.set_coin_observer(func(entry: Dictionary, _context: Dictionary) -> void: observed.append(entry))
+	var entry: Dictionary = {"purchase_token": "synthetic-owned-token", "quantity": 1, "purchase_state": 1,
+		"product_ids": ["coins_500"], "original_json": "{}"}
+	_client.on_purchase_updated.emit({"response_code": 0, "purchases": [entry]})
+	assert_eq(observed.size(), 1)
+	assert_eq(_client.marker, ""); assert_eq(_client.profile, "")

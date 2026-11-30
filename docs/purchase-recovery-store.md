@@ -1,8 +1,9 @@
 # Native encrypted purchase recovery store
 
-This is a disabled native storage foundation in the existing NoSpaceAccount AAR.
-No Billing integration, purchase coordinator, JNI storage API, Store UI, network
-submission, wallet mutation, acknowledgement, consumption or pruning is connected.
+This native storage foundation lives in the existing NoSpaceAccount AAR.
+The disabled [purchase coordinator](purchase-coordinator.md) now uses its narrow
+asynchronous JNI bridge. No Store UI, wallet mutation, acknowledgement, consumption
+or pruning is implemented. Real network submission and Billing remain disabled.
 The production API origin remains empty and `REAL_PURCHASES_ENABLED=false`.
 The [production HTTP transport blocker](../backend/README.md#mandatory-production-release-blocker-http-transport-security-open)
 remains OPEN; storage does not resolve it. Backend worker recovery remains 8+3.
@@ -19,7 +20,7 @@ for the same accepted account without signing out. No engine-provided UID is use
 Current-session operations check authority before IO and before returning results.
 A logout during IO can leave a committed record for the original owner, but no
 token-bearing result or retry reservation is delivered to the stale caller. A
-lease is not submission authority: the future coordinator must check its session
+lease is not submission authority: the coordinator checks its session
 again immediately before dispatch and result delivery. Remote requests already
 sent cannot be rolled back by logout.
 
@@ -33,8 +34,9 @@ recovery uses a new accepted owner lease, never a recreated handle.
 
 Unattributed tokens enter an encrypted ownerless quarantine partition. Neither the
 current nor a later signed-in account can list or adopt that partition. Missing
-attribution cannot be repaired by assigning the current UID. No engine API for
-these methods is exported yet.
+attribution cannot be repaired by assigning the current UID. The bridge exposes
+fixed operations, fenced metadata, and a transient owner-authorized token claim;
+it accepts no UID, arbitrary filename, crypto setting or replacement context.
 
 ## Encryption and schema
 
@@ -58,6 +60,12 @@ bounded strict UTF-8 strings, strict boolean tags and no trailing bytes. Fields:
 record ID, native owner, revision, optional immutable checkout (intent, SKU, exact
 account/profile attribution, purchase option/offer, expiry), optional purchase token,
 automatic-submission count, next-attempt metadata and optional resolution evidence.
+Schema v2 appends phase/reason, a separate status-dispatch count, and an optional
+bounded encrypted quarantine observation (SKU, account/profile, state, reason).
+Authenticated v1 records migrate atomically to UNKNOWN/legacy without resetting
+the original token, attribution or verify budget. Failed migration preserves ciphertext.
+UNKNOWN is not launchable. The envelope/AAD version remains unchanged; the inner
+version is authenticated ciphertext. Unknown/malformed versions fail closed.
 IDs, catalog, timestamps, token bounds, owner/quarantine consistency and safe
 revisions are validated. Both slots must have consecutive revisions and the expected
 slot parity. A sole valid slot is usable after an interrupted inactive-slot update.
@@ -109,7 +117,11 @@ additional third full slot is not needed. Filesystem metadata overhead is outsid
 the content budget. Insufficient disk space still fails closed, even below quota.
 
 There is no silent eviction or automatic pruning. Retry units are persisted before
-future dispatch, bounded to five across restarts, and cannot be reset by the caller.
+actual verify HTTP dispatch, bounded to five across restarts, and cannot be reset by the caller.
+Status has a separate ten-dispatch budget. Forced-refresh 401 retries consume another
+persisted permit; storage/readback failure grants none. Phase observations never
+authorize deletion or reset either counter. The coordinator's monotonic backoff and
+restart policy are documented separately.
 Next-attempt timestamps are bounded metadata, not a trusted clock or scheduler.
 Evidence records retain purchase ID, wallet version, consumption observation and
 server timestamp, but caller-supplied evidence is not authoritative resolution.
@@ -132,10 +144,10 @@ parallel capacity/updates, five retry units, quarantine and session/handle isola
 Native Auth race regressions and focused AccountService/API GUT remain required.
 Tests do not prove AndroidKeyStore or Android AtomicFile behavior on a real device.
 
-Final local validation: Kotlin 52/52 (store 21, crypto/schema 6, Auth 25), zero
-failures/errors; focused API/AccountService GUT 41/41 with 468 assertions. Debug and
-release AAR builds, staged-copy hashes, required classes, plugin manifest registration
-and exclusion of test classes passed. The unchanged backend suite was not rerun.
+The original storage-only validation was Kotlin 52/52 and API/AccountService GUT
+41/41 (468 assertions). With coordination, final Kotlin is 66/66 and relevant
+Auth/API/Billing/recovery GUT is 149/149 (1324 assertions). Debug/release AARs are
+rebuilt from current sources; the unchanged backend suite is not rerun.
 
 Build debug/release AARs with `tools/build_android_account.ps1`; no dependency or
 toolchain change is needed. Existing plugin registration, permissions and Maven
@@ -145,7 +157,8 @@ No new APK/AAB or full-game regression is implied by library packaging checks.
 Physical acceptance requires a current signed Android harness: real Keystore round
 trip/invalidation, process kill at commit boundaries, Activity recreation, logout /
 account switch during IO, disk-full behavior and backup/device-transfer exclusion.
-Billing attribution and coordinator integration are a separate next scope.
+Actual provider callbacks, signed-device packaging, backup behavior and end-to-end
+purchase acceptance remain pending; mock and unsigned-build evidence cannot establish them.
 
 Official references: [Keystore](https://developer.android.com/privacy-and-security/keystore),
 [randomized encryption](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec.Builder),

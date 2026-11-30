@@ -1,7 +1,8 @@
 # Android account integration
 
 The first-party `NoSpaceAccount` Godot Android-v2 plugin exposes Google/Firebase
-account operations without connecting purchases, a wallet, Store or gameplay.
+account operations and the session-fenced native recovery bridge described in
+[purchase coordination](purchase-coordinator.md). It applies no wallet, Store or gameplay changes.
 Free play never waits for login. No sign-in UI is opened at startup. Desktop and
 unsupported platforms use `NoopAccountBackend`. Android without explicit Firebase
 resources reports unavailable rather than constructing a fake session.
@@ -14,9 +15,11 @@ The optional [authenticated API client foundation](backend-api-client.md) reuses
 AccountService without a new autoload or a production origin. It adds no native
 authentication, Billing/recovery or Store behavior.
 
-The [native encrypted recovery store](purchase-recovery-store.md) is an internal,
-disabled storage foundation in the same AAR. It adds no Billing/coordinator wiring
-or engine-facing storage methods; cold-start explicit authentication is preserved.
+The [native encrypted recovery store](purchase-recovery-store.md) shares this AAR.
+Its asynchronous `recovery` method never accepts a UID. The native accepted session
+authorizes storage and `recovery_event` delivery; IO is serialized off the render thread.
+Cold-start explicit authentication remains mandatory. Purchase coordination is wired
+under PurchaseService but remains disabled by both the purchase gate and empty API origin.
 
 ## Reproducible build and export
 

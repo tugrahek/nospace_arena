@@ -54,6 +54,7 @@ func before_each() -> void:
 	_account.sign_in()
 	_client = Client.new()
 	assert_true(_client.configure(_account, _factory, Client.MOCK_ORIGIN))
+	assert_true(_client.configure_attempt_permit(func(_r: int, _a: int, _op: StringName, _f: Dictionary) -> bool: return true))
 	add_child_autofree(_client)
 	_client.request_completed.connect(_record)
 	_client.request_cancelled.connect(func(request: int) -> void: _cancelled.append(request))

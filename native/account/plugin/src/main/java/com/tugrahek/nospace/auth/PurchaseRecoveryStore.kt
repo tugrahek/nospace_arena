@@ -16,7 +16,7 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
     fun reserve(lease: RecoverySessionGate.Lease, checkout: RecoveryCheckout): Reservation = guarded {
         gate.check(lease)
         val owner = lease.principal.owner
-        val snapshot = RecoverySnapshot(newId(), owner, 1, checkout, "", 0, 0)
+        val snapshot = RecoverySnapshot(newId(), owner, 1, checkout, "", 0, 0, phase = "RESERVED")
         val original = RecoveryCodec.encode(snapshot)
         ensureCapacity()
         if (list(lease).any { it.checkout?.intentId == checkout.intentId }) throw RecoveryFailure("checkout_conflict")
@@ -29,7 +29,7 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
 
     fun read(lease: RecoverySessionGate.Lease, id: String): RecoverySnapshot = guarded {
         gate.check(lease)
-        val result = load(id, lease.principal.owner) ?: throw RecoveryFailure("not_found")
+        val result = migrate(load(id, lease.principal.owner) ?: throw RecoveryFailure("not_found"))
         gate.check(lease)
         result
     }
@@ -39,30 +39,30 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
         val owner = lease.principal.owner
         val prefix = ownerPrefix(owner) + "_"
         val values = recordNames().filter { it.startsWith(prefix) }.map {
-            load(it.substringAfter('_'), owner) ?: throw RecoveryFailure("invalid_snapshot")
+            migrate(load(it.substringAfter('_'), owner) ?: throw RecoveryFailure("invalid_snapshot"))
         }
         gate.check(lease)
         values
     }
 
     /** Current-session persistence for owned-query recovery; revision prevents lost updates. */
-    fun capture(lease: RecoverySessionGate.Lease, id: String, revision: Long, token: String): RecoverySnapshot = guarded {
+    fun capture(lease: RecoverySessionGate.Lease, id: String, revision: Long, token: String, phase: String = "UNKNOWN"): RecoverySnapshot = guarded {
         gate.check(lease)
         val before = load(id, lease.principal.owner) ?: throw RecoveryFailure("not_found")
         checkRevision(before, revision)
-        val after = capture(before, token)
+        val after = capture(before, token, phase)
         gate.check(lease)
         after
     }
 
     /** Opaque native-issued capability: append one token to its immutable checkout, even after logout.
      * It cannot read, reassign, change checkout/evidence/retry data, or authorize any submission. */
-    fun captureLate(handle: CheckoutHandle, token: String): Unit = guarded {
+    fun captureLate(handle: CheckoutHandle, token: String, phase: String = "UNKNOWN"): Unit = guarded {
         val capability = handles[handle] ?: throw RecoveryFailure("invalid_handle")
         val before = load(capability.id, capability.owner) ?: throw RecoveryFailure("not_found")
-        val initial = RecoverySnapshot(before.id, before.owner, 1, before.checkout, "", 0, 0)
+        val initial = RecoverySnapshot(before.id, before.owner, 1, before.checkout, "", 0, 0, phase = "RESERVED")
         if (!RecoveryCodec.encode(initial).contentEquals(capability.original)) throw RecoveryFailure("context_conflict")
-        capture(before, token)
+        capture(before, token, phase)
         Unit
     }
 
@@ -91,23 +91,71 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
     }
 
     /** Unattributed tokens remain ownerless and cannot be listed or reassigned through a session. */
-    fun quarantine(token: String): Unit = guarded {
-        val snapshot = RecoverySnapshot(newId(), "", 1, null, token, 0, 0)
+    fun quarantine(token: String, observation: RecoveryObservation? = null): Unit = guarded {
+        val prefix = ownerPrefix("") + "_"
+        if (recordNames().filter { it.startsWith(prefix) }.any { load(it.substringAfter('_'), "")?.token == token }) return@guarded
+        val snapshot = RecoverySnapshot(newId(), "", 1, null, token, 0, 0, phase = "REVIEW", observation = observation)
         RecoveryCodec.validate(snapshot)
         ensureCapacity()
         commit(snapshot, null)
         Unit
     }
 
-    private fun capture(before: RecoverySnapshot, token: String): RecoverySnapshot {
+    private fun capture(before: RecoverySnapshot, token: String, phase: String): RecoverySnapshot {
+        if (phase !in setOf("UNKNOWN", "PENDING", "PURCHASED")) throw RecoveryFailure("invalid_record")
         if (before.checkout == null || token.isEmpty()) throw RecoveryFailure("invalid_record")
         if (before.token.isNotEmpty()) {
             if (before.token != token) throw RecoveryFailure("token_conflict")
+            if (phase == "PURCHASED" && before.phase in setOf("UNKNOWN", "PENDING")) {
+                return before.updated(phase = phase).also { commit(it, before) }
+            }
             return before
         }
-        val after = before.updated(token = token)
+        val after = before.updated(token = token, phase = phase)
         commit(after, before)
         return after
+    }
+
+    /** Consumes an HTTP attempt, including a 401 recovery dispatch, before returning a permit. */
+    fun permit(lease: RecoverySessionGate.Lease, id: String, revision: Long, kind: String, next: Long): RecoverySnapshot = guarded {
+        gate.check(lease)
+        val before = load(id, lease.principal.owner) ?: throw RecoveryFailure("not_found")
+        checkRevision(before, revision)
+        val after = when (kind) {
+            "verify" -> {
+                if (before.token.isEmpty() || before.submissions >= 5 || before.phase !in setOf("PURCHASED", "SUBMITTING", "AMBIGUOUS")) {
+                    throw RecoveryFailure("submission_blocked")
+                }
+                before.updated(submissions = before.submissions + 1, phase = "SUBMITTING", nextAttemptAt = next)
+            }
+            "status" -> {
+                if (before.checkout == null || before.statusDispatches >= 10) throw RecoveryFailure("submission_blocked")
+                before.updated(statusDispatches = before.statusDispatches + 1)
+            }
+            else -> throw RecoveryFailure("invalid_record")
+        }
+        commit(after, before); gate.check(lease); after
+    }
+
+    /** Observations never grant credit, deletion, retry resets or automatic Billing relaunch. */
+    fun mark(lease: RecoverySessionGate.Lease, id: String, revision: Long, phase: String, reason: String): RecoverySnapshot = guarded {
+        gate.check(lease)
+        val before = load(id, lease.principal.owner) ?: throw RecoveryFailure("not_found")
+        checkRevision(before, revision)
+        if (phase !in setOf("PENDING", "AMBIGUOUS", "PAUSED", "REVIEW", "CREDIT_OBSERVED", "CONSUMED_OBSERVED", "USER_CANCELLED", "LAUNCH_UNKNOWN")) {
+            throw RecoveryFailure("invalid_record")
+        }
+        if (phase == "PENDING" && before.token.isEmpty()) throw RecoveryFailure("invalid_record")
+        if (phase == "LAUNCH_UNKNOWN" && (before.phase != "RESERVED" || list(lease).any {
+            it.id != id && it.phase !in setOf("USER_CANCELLED", "CONSUMED_OBSERVED")
+        })) throw RecoveryFailure("launch_blocked")
+        val after = before.updated(phase = phase, reason = reason)
+        commit(after, before); gate.check(lease); after
+    }
+
+    private fun migrate(before: RecoverySnapshot): RecoverySnapshot {
+        if (before.sourceVersion == 2) return before
+        return before.updated(phase = "UNKNOWN", reason = "legacy").also { commit(it, before) }
     }
 
     private fun checkRevision(snapshot: RecoverySnapshot, revision: Long) {

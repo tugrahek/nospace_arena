@@ -36,6 +36,7 @@ var _delivery_handler: Callable
 var _recovery_requested: bool = false
 var _recovery_needs_query: bool = false
 var _recovery_query_token: int = 0
+var _coordinator: Node
 
 
 func _ready() -> void:
@@ -44,6 +45,12 @@ func _ready() -> void:
 		if REAL_PURCHASES_ENABLED and OS.get_name() == "Android" and Engine.has_singleton("GodotGooglePlayBilling"):
 			_backend = GooglePlayPurchaseBackend.new()
 	_connect_backend()
+	if _coordinator == null:
+		var api: BackendApiClient = BackendApiClient.new()
+		var store: SecurePurchaseStore = SecurePurchaseStore.new()
+		_coordinator = PurchaseCoordinator.new()
+		_coordinator.configure(AccountService, api, store, _backend, self)
+		add_child(store); add_child(api); add_child(_coordinator)
 	initialize()
 
 
@@ -57,6 +64,25 @@ func configure_backend(backend: Backend) -> bool:
 		return false
 	_backend = backend
 	return true
+
+
+## Pre-initialization test/integration seam. Production constructs only the real disabled-by-default path.
+func configure_purchase_coordinator(coordinator: Node) -> bool:
+	if _backend_locked or _coordinator != null or coordinator == null: return false
+	_coordinator = coordinator
+	add_child(coordinator)
+	return true
+
+
+## Sanitized consumable progress never emits purchase success or calls the local delivery handler.
+func coordinated_purchase(token: int, result: StringName) -> void:
+	if not _matches(token, &"purchase"): return
+	if result == &"pending":
+		_on_pending(token); return
+	_backend.finish_coin_flow(token)
+	var product_id: StringName = _product_id
+	_finish()
+	if result == &"blocked": purchase_failed.emit(token, product_id, &"checkout_unavailable")
 
 
 ## Installs a durable delivery handler before initialization; production autoload binds Economy.
@@ -101,6 +127,11 @@ func query_products() -> int:
 func purchase(product_id: StringName) -> int:
 	if not _can_start() or _catalog.find(product_id) == null:
 		return 0
+	if CoinPackDefinition.expected_coins(product_id) > 0:
+		if _coordinator == null or not _coordinator.is_available(): return 0
+		var coin_token: int = _begin(&"purchase", State.PURCHASING, product_id)
+		if not _coordinator.begin(coin_token, product_id): coordinated_purchase(coin_token, &"blocked")
+		return coin_token
 	var token: int = _begin(&"purchase", State.PURCHASING, product_id)
 	_backend.purchase(token, product_id)
 	return token
@@ -138,6 +169,7 @@ func _finish() -> void:
 	_operation = &""
 	_product_id = &""
 	state = State.IDLE if _available else State.UNAVAILABLE
+	if is_instance_valid(_coordinator): _coordinator.idle()
 	if _recovery_requested:
 		_resume_recovery.call_deferred()
 
@@ -258,6 +290,7 @@ func _on_cancelled(token: int) -> void:
 	if not _matches(token, &"purchase"):
 		return
 	var id: StringName = _product_id
+	if CoinPackDefinition.expected_coins(id) > 0: _coordinator.flow_finished(token, true)
 	_finish()
 	purchase_cancelled.emit(token, id)
 
@@ -267,6 +300,7 @@ func _on_failed(token: int, reason: StringName) -> void:
 		return
 	var operation: StringName = _operation
 	var id: StringName = _product_id
+	if operation == &"purchase" and CoinPackDefinition.expected_coins(id) > 0: _coordinator.flow_finished(token, false)
 	if token == _recovery_query_token:
 		_recovery_requested = false
 		_recovery_query_token = 0

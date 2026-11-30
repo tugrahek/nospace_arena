@@ -74,6 +74,9 @@ func query_products(token: int) -> void:
 
 ## Launches one unambiguous queried offer; the immutable closure carries the service token.
 func purchase(token: int, product_id: StringName) -> void:
+	if CoinPackDefinition.expected_coins(product_id) > 0:
+		operation_failed.emit(token, &"authenticated_checkout_required")
+		return
 	if not _offers.has(product_id):
 		operation_failed.emit(token, &"product_unavailable")
 		return
@@ -84,6 +87,36 @@ func purchase(token: int, product_id: StringName) -> void:
 	var result: Dictionary = _bridge.purchase(product_id, _offers[product_id], _on_purchase.bind(token))
 	if _matches(token, &"purchase") and result.get("response_code", -1) != OK:
 		_purchase_error(token, int(result.get("response_code", -1)))
+
+
+func checkout_offer(product_id: StringName) -> Dictionary:
+	return _offers.get(product_id, {}).duplicate(true)
+
+
+func purchase_attributed(token: int, product_id: StringName, context: Dictionary) -> void:
+	var offer: Dictionary = _offers.get(product_id, {})
+	if CoinPackDefinition.expected_coins(product_id) == 0 or not _valid_coin_offer(offer) or \
+		offer.get("purchase_option_id") != context.get("option") or (offer.get("offer_id") if offer.get("offer_id") is String else "") != context.get("offer", "") or \
+		not context.get("handle") is String or context.handle.is_empty():
+		operation_failed.emit(token, &"product_unavailable"); return
+	if not _ready_request(token, &"purchase"): return
+	_product_id = product_id
+	_bridge.set_coin_observer(_on_coin_entry)
+	var result: Dictionary = _bridge.purchase_attributed(product_id, offer, context, _on_purchase.bind(token))
+	if _matches(token, &"purchase") and result.get("response_code", -1) != OK:
+		_purchase_error(token, int(result.get("response_code", -1)))
+
+
+func finish_coin_flow(token: int) -> void:
+	if _matches(token, &"purchase") and CoinPackDefinition.expected_coins(_product_id) > 0: _finish()
+
+
+func enable_coin_observations() -> void:
+	if _bridge.has_method("set_coin_observer"): _bridge.set_coin_observer(_on_coin_entry)
+
+
+func _on_coin_entry(entry: Dictionary, context: Dictionary) -> void:
+	coin_observed.emit(entry, context)
 
 
 ## Queries owned INAPP purchases, including acknowledged transactions needing local recovery.
@@ -173,6 +206,7 @@ func _on_connect_error(_code: int, _message: String, token: int) -> void:
 func _on_disconnected() -> void:
 	_connected = false
 	_finish()
+	_bridge.finish_purchase()
 	_offers.clear()
 	_ack_inflight.clear()
 	availability_changed.emit(false)
@@ -239,18 +273,7 @@ func _select_offer(offers: Array, consumable: bool) -> Dictionary:
 
 
 func _valid_coin_offer(offer: Dictionary) -> bool:
-	var price: Variant = offer.get("formatted_price")
-	var currency: Variant = offer.get("price_currency_code")
-	var micros: Variant = offer.get("price_amount_micros")
-	var option: Variant = offer.get("purchase_option_id")
-	var offer_id: Variant = offer.get("offer_id")
-	if not price is String or price.strip_edges().is_empty() or not currency is String or currency.length() != 3:
-		return false
-	for character: String in currency:
-		if character < "A" or character > "Z":
-			return false
-	return (micros is int or micros is float) and is_finite(float(micros)) and micros > 0 and micros == int(micros) and \
-		option is String and not option.strip_edges().is_empty() and (offer_id == null or offer_id is String)
+	return PurchaseRecoveryContracts.valid_coin_offer(offer)
 
 
 func _on_purchase(response: Dictionary, token: int) -> void:
@@ -326,6 +349,13 @@ func _on_owned(response: Dictionary, token: int) -> void:
 		if not _matches(token, &"restore"):
 			return
 		var ids: Variant = entry.get("product_ids", [])
+		if ids is Array or ids is PackedStringArray:
+			var coin: bool = false
+			for candidate_id: Variant in ids:
+				if candidate_id is String and CoinPackDefinition.expected_coins(StringName(candidate_id)) > 0: coin = true
+			if coin:
+				_on_coin_entry(entry, {})
+				continue
 		if not ids is Array and not ids is PackedStringArray:
 			continue
 		if ids.size() != 1 or entry.get("purchase_state", 0) != PURCHASED:

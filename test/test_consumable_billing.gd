@@ -8,11 +8,9 @@ const Catalog = preload("res://scripts/monetization/v1_coin_catalog.gd")
 const Product = preload("res://scripts/monetization/purchase_product.gd")
 const ID: StringName = &"coins_500"
 
-class MockBridge:
-	extends "res://test/test_google_play_purchase_backend.gd".MockBridge
-	var consumptions: Array[String] = []
-	func consume(identity: String, _completed: Callable) -> void:
-		consumptions.append(identity)
+const Fixture = preload("res://test/helpers/legacy_coin_delivery_fixture.gd")
+const MockBridge = Fixture.MockBridge
+const LegacyCoinHarness = Fixture.LegacyCoinHarness
 
 var _service: Service
 var _native: MockBridge
@@ -28,6 +26,9 @@ func before_each() -> void:
 	_backend = Backend.new(_native, Catalog.all())
 	_service = Service.new()
 	_service.configure_backend(_backend)
+	var harness: LegacyCoinHarness = LegacyCoinHarness.new()
+	harness.backend = _backend; harness.service = _service
+	_service.configure_purchase_coordinator(harness)
 	_service.configure_delivery_handler(Callable(self, "_deliver"))
 	add_child_autofree(_service)
 	_native.connected.call()
@@ -302,7 +303,11 @@ func test_mixed_catalog_preserves_non_consumable_delivery_but_isolates_coins() -
 	definitions.append_array(Catalog.all())
 	definitions.append(Product.new(&"mock_permanent", Product.Kind.NON_CONSUMABLE))
 	var service: Service = Service.new()
-	service.configure_backend(Backend.new(native, definitions))
+	var mixed_backend: Backend = Backend.new(native, definitions)
+	service.configure_backend(mixed_backend)
+	var harness: LegacyCoinHarness = LegacyCoinHarness.new()
+	harness.backend = mixed_backend; harness.service = service
+	service.configure_purchase_coordinator(harness)
 	service.configure_delivery_handler(Callable(self, "_deliver"))
 	add_child_autofree(service)
 	native.connected.call()

@@ -31,11 +31,12 @@ and purchase tokens stay out of Git/logs.
   approved consumable metadata, alongside existing non-consumables. It queries
   Play-localized metadata and routes coin candidates separately. The production
   service catalog remains empty; no Store UI or coin grants are connected.
-- Existing callbacks/flow markers and `Economy` transaction persistence provide
-  local orchestration only. The bridge's per-flow obfuscated account marker is
-  **not a durable authenticated account ID**. No trusted verification endpoint
-  exists. The backend has an internal V2 verifier, protected token store and atomic
-  credit/ledger coordinator, not wired to the client or deployed.
+- The disabled [purchase coordinator](purchase-coordinator.md) now joins native
+  owner-fenced encrypted recovery, exact server account/profile attribution and
+  the authenticated API client. Coin flows no longer use the temporary account
+  marker; existing non-consumables retain it. Production origin stays empty and
+  the backend remains undeployed/fail-closed, with its HTTP transport release
+  blocker OPEN. Local `Economy` transaction persistence is never paid-coin authority.
 - The local handler still cannot fulfill paid coin packs. The service now prevents
   the three reserved coin IDs from reaching that handler, even through the old
   transaction callback. Local persistence is not server verification or a wallet.

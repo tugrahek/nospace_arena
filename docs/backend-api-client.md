@@ -1,7 +1,7 @@
 # Authenticated backend API client
 
-`BackendApiClient` is an optional Node, not an autoload. No gameplay/Store code
-instantiates it. Its production `TRUSTED_ORIGIN` is intentionally empty: the default
+`BackendApiClient` is a child under PurchaseService's coordinator, not an autoload.
+No gameplay/Store code dispatches it. Its production `TRUSTED_ORIGIN` is intentionally empty: the default
 client is unavailable and cannot dispatch requests. No production host, deployment,
 Billing attribution, durable queue or paid-wallet application is activated here.
 `REAL_PURCHASES_ENABLED=false` and the
@@ -41,6 +41,13 @@ Only a successful transport response from the configured origin with JSON conten
 one forced token refresh and one identical method/path/body retry. A second 401 ends the
 request. Refresh failure is `authentication_unavailable`; it grants nothing and does
 not automatically sign out the user. Malformed/HTML/untrusted 401 responses do not refresh.
+
+Verify and status additionally require a pre-tree coordinator attempt-permit callback.
+Every actual dispatch, including the one allowed 401 recovery attempt, awaits a durable
+native permit and rechecks session/request/attempt identity afterwards. Missing, failed,
+malformed or stale permits create no transport. A consumed permit can be lost before
+dispatch after a crash; safety deliberately favors over-counting rather than reuse.
+No other retry is introduced. See [coordinator budgets](purchase-coordinator.md).
 
 ## Exact routes and results
 
