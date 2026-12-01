@@ -60,14 +60,25 @@ migration, FIFO ordering and future 32-lot spending constraints are documented i
 [funding lots](../docs/funding-lots.md). `src/funding_lots.ts` validates immutable
 source identity and conservation; `src/funding_migration.ts` audits complete credit-only
 histories without changing financial records. There is no automatic production migration,
-spend endpoint, allocation writer or entitlement grant. `npm run test:funding` runs
+spend endpoint or automatic entitlement grant. The separately invoked internal spending
+service below now provides atomic allocation and grants; migration remains credit-only. `npm run test:funding` runs
 local demo-emulator migration tests; pure validation/FIFO tests are in `test:unit`.
+
+## Paid unlock foundation (34E.2c.2)
+
+`src/paid_unlock_service.ts` exposes an internal verified-principal-only service, with
+strict catalog/receipt contracts, whole-wallet source audits and pure exact FIFO allocation.
+Wallet debit, funding, append-only ledger, immutable receipts/allocations and paid entitlement
+versions commit atomically. There is NO API/client wiring or production catalog activation.
+See [paid unlock contracts and release limits](../docs/paid-unlocks.md) for schemas, permanent
+business outcomes, refund traceability, and the OPEN 128-record audit-scalability release blocker.
+`npm run test:spending` uses the localhost demo emulator only; prices are test fixtures.
 
 ## Persistence layout
 
 Internal credit creates wallet/purchase/ledger/outbox records; attribution and
-token modules create bindings/intents/envelopes. Entitlements, refunds/reviews and
-tombstone creation remain future work; any existing token tombstone blocks credit.
+token modules create bindings/intents/envelopes. The internal paid-unlock service creates
+paid entitlements and spending evidence. Refunds/reviews and tombstone creation remain future work; any existing token tombstone blocks credit.
 
 | Path | Authority and invariant |
 | --- | --- |
@@ -76,6 +87,10 @@ tombstone creation remain future work; any existing token tombstone blocks credi
 | `wallets/{uid}/fundingMigration/current` | Bounded credit-only migration snapshot, tied to wallet version, not spend authority |
 | `wallets/{uid}/ledger/{eventId}` | Append-only, stable event ID, cause, signed delta, resulting balance/version |
 | `wallets/{uid}/entitlements/{itemKey}` | Unique permanent kind/item key; status, spend ID and source-lot funding |
+| `wallets/{uid}/spendReceipts/{spendId}` | Create-only historical request/outcome; never current entitlement authority |
+| `wallets/{uid}/spendAllocations/{spendId}` | Immutable exact source pairs and purchaseIds reverse lookup; no deletion |
+| `wallets/{uid}/entitlementState/current` | Server-owned account entitlement projection version |
+| `paidUnlockCatalogVersions/{version}` / `paidUnlockCatalog/active` | Server-only immutable versions and active digest; no production activation |
 | `purchases/{purchaseId}` | Global token uniqueness and immutable UID; verified catalog amount/environment |
 | `consumptionOutbox/{purchaseId}` | Durable credit-linked server consume work and deadline |
 | `checkoutIntents/{intentId}` | Server-issued UID/SKU/environment/opaque attribution binding |

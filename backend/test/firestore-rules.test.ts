@@ -13,6 +13,8 @@ const paths = [
   "reviews/review-a", "tokenTombstones/purchase-a", "unrecognized/nested/path/document",
   "purchaseTokens/purchase-a", "accountBindings/owner-a", "bindingOwners/opaque-binding-a",
   "apiRateLimits/private-limit",
+  "wallets/owner-a/spendReceipts/spend-a", "wallets/owner-a/spendAllocations/spend-a",
+  "wallets/owner-a/entitlementState/current", "paidUnlockCatalog/active", "paidUnlockCatalogVersions/1",
   "wallets/owner-a/fundingLots/purchase-a", "wallets/owner-a/fundingMigration/current",
 ];
 let env: RulesTestEnvironment;

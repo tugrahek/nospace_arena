@@ -1,4 +1,4 @@
-# v1 coin purchases — secure architecture contract
+# v1 coin purchases â€” secure architecture contract
 
 **Real purchases are disabled.** Models, Auth boundary and emulator-tested rules
 are local foundations, not deployed verification, fulfillment or a recovery promise.
@@ -287,3 +287,12 @@ There is no live API, native account integration, production KMS wiring, spend
 mutation, deployed consumption scheduler or refund/revocation worker. End-to-end implementation,
 privacy/deletion flows and signed-device verification are required for production.
 `PurchaseService.REAL_PURCHASES_ENABLED` remains **false**.
+
+## Internal paid unlock foundation (34E.2c.2)
+
+[Paid unlock service/contracts](paid-unlocks.md) implement the approved atomic permanent
+paid spending model internally, with source-bound FIFO, immutable request/allocation
+receipts and account entitlement versions. Refund execution is still deferred. Exact
+128-source/128-allocation audit bounds are a mandatory OPEN scalability release blocker;
+no production prices, catalog activation, endpoint or client spending path are delivered.
+Existing earned ownership and the approved full-spend reversal policy are unchanged.

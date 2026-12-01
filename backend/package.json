@@ -10,20 +10,22 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test:unit": "node --test dist/test/auth.test.js dist/test/catalog.test.js dist/test/play_client.test.js dist/test/play_verifier.test.js dist/test/funding_lots.unit.test.js",
+    "test:unit": "node --test dist/test/auth.test.js dist/test/catalog.test.js dist/test/play_client.test.js dist/test/play_verifier.test.js dist/test/funding_lots.unit.test.js dist/test/paid_unlock.unit.test.js",
     "test:rules:run": "node --test dist/test/firestore-rules.test.js",
     "test:rules": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:rules:run\"",
     "test:credit:run": "node --test dist/test/credit.test.js",
     "test:credit": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:credit:run\"",
     "test:verification:run": "node --test --test-concurrency=1 dist/test/account_binding.test.js dist/test/token_store.test.js dist/test/purchase_credit_service.test.js",
     "test:verification": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:verification:run\"",
-    "test": "npm run build && npm run test:unit && npm run test:rules && npm run test:credit && npm run test:verification && npm run test:consumption && npm run test:funding && npm run test:api",
+    "test": "npm run build && npm run test:unit && npm run test:rules && npm run test:credit && npm run test:verification && npm run test:consumption && npm run test:funding && npm run test:spending && npm run test:api",
     "test:api:run": "node --test --test-concurrency=1 dist/test/api_limits.test.js dist/test/api.test.js dist/test/functions.test.js dist/test/http_transport_review.test.js",
     "test:api": "firebase emulators:exec --project demo-nospace-wallet --only firestore,functions --config firebase.json \"npm run test:api:run\"",
     "test:consumption:run": "node --test --test-concurrency=1 dist/test/consumption_outbox.test.js dist/test/consumption_worker.test.js",
     "test:consumption": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:consumption:run\"",
     "test:funding:run": "node --test --test-concurrency=1 dist/test/funding_migration.test.js",
-    "test:funding": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:funding:run\""
+    "test:funding": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:funding:run\"",
+    "test:spending:run": "node --test --test-concurrency=1 dist/test/paid_unlock.test.js",
+    "test:spending": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:spending:run\""
   },
   "dependencies": {
     "firebase-admin": "14.5.0",

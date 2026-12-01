@@ -32,16 +32,7 @@ export interface PaidFunding {
   readonly coins: number;
 }
 
-export interface PaidEntitlement {
-  readonly uid: string;
-  readonly itemKind: "character" | "arena";
-  readonly itemId: string;
-  readonly spendId: string;
-  readonly cost: number;
-  readonly funding: readonly PaidFunding[];
-  readonly status: "active" | "review_required" | "revoked";
-  readonly updatedAt: Timestamp;
-}
+export type { UnlockEntitlement as PaidEntitlement } from "./spending_contracts.js";
 
 export type LedgerCause =
   | { readonly kind: "purchase_credit"; readonly purchaseId: string }

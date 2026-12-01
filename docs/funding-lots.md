@@ -82,3 +82,13 @@ Catalog prices and any future schema/index changes require their own approval.
 Next slices: 34E.2c.2 spending/entitlements; 34E.2c.3 authenticated API;
 34E.2c.4 client contracts; then 34E.3 only after those server contracts are ready.
 No earned wallet, gameplay, Android/Billing or 8+3 worker budget change is included.
+
+## Spending extension (34E.2c.2)
+
+The separately invoked [internal paid unlock service](paid-unlocks.md) now allocates these
+lots atomically with debit/entitlement/evidence. The historical foundation descriptions
+above refer to 34E.2c.1; migration remains explicitly credit-only. Every new spending
+transaction revalidates CURRENT sources, wallet/funding conservation, allocation evidence
+and ledger chain. A migration marker never authorizes spending. Funding/allocation audit
+scalability is an OPEN production blocker (separate 128-record bounds with overflow detection).
+There is still no API route, client integration, production price approval or activation.
