@@ -1,10 +1,11 @@
+import { strictJson } from "./strict_json.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { assertDeployment, isRecord } from "./verification_contracts.js";
 import type { WalletDeployment } from "./verification_contracts.js";
 
 export const MAX_BODY_BYTES = 32 * 1024;
 export const MAX_AUTH_BYTES = 8192;
-export const LIMITS = Object.freeze({ binding: 10, intent: 5, verify: 10, read: 60 });
+export const LIMITS = Object.freeze({ binding: 10, intent: 5, verify: 10, spend: 10, read: 60 });
 export type LimitBucket = keyof typeof LIMITS;
 export interface ApiRequest {
   readonly method: string;
@@ -44,7 +45,7 @@ export function validateApiConfiguration(db: Firestore, config: ApiConfiguration
 /** Exact JSON schemas, never implicit conversion or body-supplied authority. */
 export function exactBody(bytes: Buffer, fields: readonly string[]): Record<string, unknown> {
   let body: unknown;
-  try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  try { body = strictJson(bytes); }
   catch { throw new ApiError(400, "invalid-request"); }
   if (!isRecord(body) || Object.keys(body).length !== fields.length ||
     fields.some((key) => !Object.hasOwn(body, key))) throw new ApiError(400, "invalid-request");

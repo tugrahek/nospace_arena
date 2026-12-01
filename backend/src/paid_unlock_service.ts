@@ -2,7 +2,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { assertGooglePrincipal } from "./auth.js";
 import type { WalletPrincipal } from "./auth.js";
-import { assertDeployment } from "./verification_contracts.js";
+import { assertDeployment, isOpaqueId, isRecord } from "./verification_contracts.js";
 import type { WalletDeployment } from "./verification_contracts.js";
 import { allocateFifo } from "./funding_allocator.js";
 import { activeCatalog, catalogDigest } from "./unlock_catalog.js";
@@ -23,6 +23,26 @@ export class PaidUnlockService {
     catch (error) {
       if (error instanceof SpendingError) throw error;
       // Known financial validators fail closed; infrastructure errors remain transient and sanitized.
+      if (error instanceof Error && ["FundingError", "CreditError"].includes(error.name)) throw new SpendingError("spending-review-required");
+      throw new SpendingError("spending-unavailable");
+    }
+  }
+  /** Owner-scoped lookup never invokes purchase and never creates/repairs financial data. */
+  async getReceipt(principal: WalletPrincipal, requestId: string) {
+    assertGooglePrincipal(principal); assertDeployment(this.db, this.deployment);
+    if (!isOpaqueId(requestId)) throw new SpendingError("invalid-unlock-request");
+    const uid = principal.uid; const environment = this.deployment.environment;
+    const id = spendIdentity(uid, requestId);
+    try {
+      return await this.db.runTransaction(async (tx) => {
+        const saved = await tx.get(this.db.doc(`wallets/${uid}/spendReceipts/${id}`));
+        const data: unknown = saved.data();
+        if (!isRecord(data) || data.uid !== uid) return null;
+        validateReceipt(data, uid, environment, id);
+        return this.replay(tx, uid, environment, data.request, id, data);
+      }, { readOnly: true });
+    } catch (error) {
+      if (error instanceof SpendingError) throw error;
       if (error instanceof Error && ["FundingError", "CreditError"].includes(error.name)) throw new SpendingError("spending-review-required");
       throw new SpendingError("spending-unavailable");
     }
@@ -79,7 +99,8 @@ export class PaidUnlockService {
       tx.set(ref.collection("entitlementState").doc("current"), { schemaVersion: 1, uid, environment, version: entitlementVersion, updatedAt: now });
     }
     tx.create(receiptRef, receipt);
-    return { historicalOutcome: receipt, currentWallet: wallet, currentEntitlement, currentEntitlementVersion: entitlementVersion };
+    return { historicalOutcome: receipt, currentWallet: wallet, currentWalletExists: purchased || audit.walletExists,
+      currentEntitlement, currentEntitlementVersion: entitlementVersion };
   }
   private async replay(tx: Transaction, uid: string, environment: string, request: UnlockRequest, id: string, value: unknown) {
     validateReceipt(value, uid, environment, id);
@@ -104,6 +125,6 @@ export class PaidUnlockService {
         entitlement.cost === value.debit && entitlement.version === value.entitlementVersion && same(entitlement.funding, value.funding));
       debitEvidence(ledger.data(), value);
     } else check(!allocation.exists && !ledger.exists);
-    return { historicalOutcome: value, currentWallet: current, currentEntitlement: entitlement ?? null, currentEntitlementVersion };
+    return { historicalOutcome: value, currentWallet: current, currentWalletExists: wallet.exists, currentEntitlement: entitlement ?? null, currentEntitlementVersion };
   }
 }

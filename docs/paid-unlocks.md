@@ -1,7 +1,8 @@
 # Atomic paid unlock foundation (34E.2c.2)
 
-Internal backend service only: no HTTP endpoint, client integration, production catalog
-initializer, migration hook or deployment. Production prices are NOT approved. The existing
+The financial service remains internal; the separately reviewed injected
+[paid API foundation](paid-api.md) now exposes its approved DTOs. No production entry
+composition, client integration, catalog initializer, migration hook or deployment is enabled. Production prices are NOT approved. The existing
 origin stays empty, real purchases disabled, and exported production API fail-closed.
 Production transport security and physical acceptance remain OPEN/PENDING respectively.
 
@@ -161,3 +162,11 @@ The existing 128-allocation test limitation above is unchanged: 128 malformed do
 exercise integrity rejection; 129 exercises limit rejection. The four-item permanent
 catalog does NOT provide 128 valid reachable spend histories, and no such coverage is claimed.
 Audit scalability remains an OPEN production blocker; no catalog expansion or activation.
+
+## Authenticated API extension (34E.2c.3)
+
+See [exact paid API contracts](paid-api.md). Receipt lookup reuses strict replay checks in
+a read-only transaction; POST alone calls the atomic purchase method. Wallet presence
+metadata is internal only, never a fabricated timestamp/ownership claim. Financial writes,
+FIFO, P2 validation and all limits/policies above remain unchanged.34E.2c.4 client contracts
+remain separate; no production transport/catalog activation or release acceptance claim.

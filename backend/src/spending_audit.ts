@@ -90,7 +90,7 @@ export async function auditSpending(tx: Transaction, db: Firestore, uid: string,
     balance += event.delta; check(Number.isSafeInteger(balance) && balance >= 0 && event.balanceAfter === balance);
   }
   check(wallet.version === events.length && wallet.paidBalance === balance);
-  return { wallet, lots: funding, entitlements: entitlementMap, entitlementState };
+  return { wallet, walletExists: w.exists, lots: funding, entitlements: entitlementMap, entitlementState };
 }
 
 /** Source reads include zero-available lots: invalid older funding is never silently skipped. */

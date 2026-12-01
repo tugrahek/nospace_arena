@@ -69,10 +69,22 @@ local demo-emulator migration tests; pure validation/FIFO tests are in `test:uni
 `src/paid_unlock_service.ts` exposes an internal verified-principal-only service, with
 strict catalog/receipt contracts, whole-wallet source audits and pure exact FIFO allocation.
 Wallet debit, funding, append-only ledger, immutable receipts/allocations and paid entitlement
-versions commit atomically. There is NO API/client wiring or production catalog activation.
+versions commit atomically. The injected API foundation below now wires the internal service; there is NO production
+entry composition, client wiring or production catalog activation.
 See [paid unlock contracts and release limits](../docs/paid-unlocks.md) for schemas, permanent
 business outcomes, refund traceability, and the OPEN 128-record audit-scalability release blocker.
 `npm run test:spending` uses the localhost demo emulator only; prices are test fixtures.
+
+## Paid API foundation (34E.2c.3)
+
+The injected handler now adds GET paid-catalog, POST paid-unlocks, GET paid-unlocks/{requestId}
+and GET paid-entitlements under /v1. [Exact DTOs, error/reconciliation contracts and release
+gates](../docs/paid-api.md) define W/E/H/R, strict duplicate-key/UTF8 parsing, server-owned
+catalog, read-only snapshots and the10/minute spend/shared60/minute read budgets.
+`src/paid_api_contracts.ts`, `paid_queries.ts`, `strict_json.ts` and the existing paid service
+provide projections/lookup WITHOUT financial logic in handlers. The exported Functions
+entry still has NO production composition and returns503 service-not-configured. Production
+transport/audit blockers remain OPEN, catalog prices unapproved, no activation/client code.
 
 ## Persistence layout
 
