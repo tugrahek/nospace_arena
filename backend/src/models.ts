@@ -74,3 +74,19 @@ export interface ConsumptionOutbox {
   readonly leaseGeneration?: number;
   readonly leaseExpiresAt?: Timestamp;
 }
+
+/** Source-bound funding only; no allocation/debit API exists in this slice. */
+export interface FundingLot {
+  readonly schemaVersion: 1;
+  readonly uid: string;
+  readonly purchaseId: string;
+  readonly packageName: "com.tugrahek.nospace";
+  readonly environment: "test" | "production";
+  readonly sku: CoinSku;
+  readonly catalogVersion: 1;
+  readonly originalCoins: number;
+  readonly creditedAt: Timestamp;
+  readonly creditWalletVersion: number;
+  readonly availableCoins: number;
+  readonly allocatedCoins: number;
+}

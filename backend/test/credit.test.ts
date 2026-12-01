@@ -58,6 +58,7 @@ async function assertConsistent(balance: number, version: number, count: number)
   assert.equal(purchases.size, count);
   assert.equal(ledger.size, count);
   assert.equal(outbox.size, count);
+  assert.equal((await db.collection("wallets/owner-a/fundingLots").get()).size, count);
   for (const purchase of purchases.docs) {
     const data = purchase.data();
     assert.deepEqual(Object.keys(data).sort(), ["purchaseId", "uid", "packageName", "sku",
@@ -269,5 +270,6 @@ test("real emulator commit failure leaves no partial wallet, purchase, ledger or
   assert.equal((await db.collectionGroup("ledger").get()).empty, true);
   assert.equal((await db.collection("purchases").get()).empty, true);
   assert.equal((await db.collection("consumptionOutbox").get()).empty, true);
+  assert.equal((await db.collectionGroup("fundingLots").get()).empty, true);
   assert.deepEqual((await sentinel.get()).data(), { unchanged: true });
 });

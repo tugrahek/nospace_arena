@@ -4,6 +4,7 @@ import { ANDROID_PACKAGE, requireCoinPack } from "./catalog.js";
 import type { ConsumptionOutbox, LedgerEntry, VerifiedPurchase, Wallet } from "./models.js";
 import { assertGooglePrincipal } from "./auth.js";
 import type { WalletPrincipal } from "./auth.js";
+import { fundingFromCredit, validateFundingLot } from "./funding_lots.js";
 import { purchaseIdentity } from "./purchase_identity.js";
 import { assertDeployment, isOpaqueId, VerificationError } from "./verification_contracts.js";
 import type { WalletDeployment } from "./verification_contracts.js";
@@ -132,6 +133,7 @@ export async function creditVerifiedPurchase(
   const purchaseRef = db.doc(`purchases/${purchaseId}`);
   const walletRef = db.doc(`wallets/${input.uid}`);
   const ledgerRef = walletRef.collection("ledger").doc(eventId);
+  const lotRef = walletRef.collection("fundingLots").doc(purchaseId);
   const outboxRef = db.doc(`consumptionOutbox/${purchaseId}`);
   const tombstoneRef = db.doc(`tokenTombstones/${purchaseId}`);
   const purchase: VerifiedPurchase = {
@@ -142,9 +144,9 @@ export async function creditVerifiedPurchase(
   };
   return db.runTransaction(async (tx) => {
     // All reads precede every write, including global deletion/replay tombstones.
-    const [existing, tombstone, walletDoc, ledgerDoc, outboxDoc] = await Promise.all([
+    const [existing, tombstone, walletDoc, ledgerDoc, outboxDoc, lotDoc] = await Promise.all([
       tx.get(purchaseRef), tx.get(tombstoneRef), tx.get(walletRef),
-      tx.get(ledgerRef), tx.get(outboxRef),
+      tx.get(ledgerRef), tx.get(outboxRef), tx.get(lotRef),
     ]);
     if (tombstone.exists) throw new CreditError("purchase-blocked");
     const wallet: unknown = walletDoc.exists ? walletDoc.data() : {
@@ -160,9 +162,14 @@ export async function creditVerifiedPurchase(
           (result.walletVersion === wallet.version && result.balanceAfter !== wallet.paidBalance)) {
         throw new CreditError("invalid-credit-state");
       }
+      if (lotDoc.exists) {
+        try { validateFundingLot(lotDoc.data(), fundingFromCredit(existing.data(), ledgerDoc.data(), input.uid, purchaseId, input.environment)); }
+        catch { throw new CreditError("invalid-credit-state"); }
+      }
+      // Missing legacy lots are migrated explicitly, never repaired/reset by credit replay.
       return result;
     }
-    if (ledgerDoc.exists || outboxDoc.exists) throw new CreditError("invalid-credit-state");
+    if (ledgerDoc.exists || outboxDoc.exists || lotDoc.exists) throw new CreditError("invalid-credit-state");
     if (wallet.status !== "active") throw new CreditError("wallet-unavailable");
     const balanceAfter = wallet.paidBalance + pack.coins;
     const version = wallet.version + 1;
@@ -183,6 +190,7 @@ export async function creditVerifiedPurchase(
     else tx.create(walletRef, { ...wallet, paidBalance: balanceAfter, version, updatedAt: now });
     tx.create(ledgerRef, ledger);
     tx.create(outboxRef, outbox);
+    tx.create(lotRef, fundingFromCredit(purchase, ledger, input.uid, purchaseId, input.environment));
     return Object.freeze({ purchaseId, coins: pack.coins, balanceAfter, walletVersion: version });
   });
 }

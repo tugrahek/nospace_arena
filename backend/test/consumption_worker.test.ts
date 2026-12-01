@@ -42,6 +42,7 @@ async function savedDocuments() {
   const paths = ["purchases", "purchaseTokens", "wallets", "accountBindings", "bindingOwners", "checkoutIntents", "tokenTombstones"];
   const docs = (await Promise.all(paths.map((path) => db.collection(path).get()))).flatMap((snap) => snap.docs);
   docs.push(...(await db.collectionGroup("ledger").get()).docs);
+  docs.push(...(await db.collectionGroup("fundingLots").get()).docs);
   return docs.map((doc) => [doc.ref.path, doc.data(), doc.updateTime]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 }
 async function run(worker: ConsumptionWorker) {

@@ -53,6 +53,16 @@ The authoritative product/recovery/spend/refund contract is
   No game/export settings are changed; final release packaging must explicitly
   verify that backend sources/dependencies are absent from shipped game assets.
 
+## Funding foundation (34E.2c.1)
+
+New credits atomically create source-bound funding lots. Explicit bounded historical
+migration, FIFO ordering and future 32-lot spending constraints are documented in
+[funding lots](../docs/funding-lots.md). `src/funding_lots.ts` validates immutable
+source identity and conservation; `src/funding_migration.ts` audits complete credit-only
+histories without changing financial records. There is no automatic production migration,
+spend endpoint, allocation writer or entitlement grant. `npm run test:funding` runs
+local demo-emulator migration tests; pure validation/FIFO tests are in `test:unit`.
+
 ## Persistence layout
 
 Internal credit creates wallet/purchase/ledger/outbox records; attribution and
@@ -62,6 +72,8 @@ tombstone creation remain future work; any existing token tombstone blocks credi
 | Path | Authority and invariant |
 | --- | --- |
 | `wallets/{uid}` | Server: safe-integer paid balance/version, active/review/closed state |
+| `wallets/{uid}/fundingLots/{purchaseId}` | Source-bound immutable credit identity; available/allocated conservation |
+| `wallets/{uid}/fundingMigration/current` | Bounded credit-only migration snapshot, tied to wallet version, not spend authority |
 | `wallets/{uid}/ledger/{eventId}` | Append-only, stable event ID, cause, signed delta, resulting balance/version |
 | `wallets/{uid}/entitlements/{itemKey}` | Unique permanent kind/item key; status, spend ID and source-lot funding |
 | `purchases/{purchaseId}` | Global token uniqueness and immutable UID; verified catalog amount/environment |
