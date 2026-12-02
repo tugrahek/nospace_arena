@@ -64,6 +64,8 @@ var _death_grace_timer: float = 0.0  # > 0 = invulnerable (ignore hits) right af
 var _awaiting_first_move: bool = true  # start grace is frozen until the player actually steps
 var _run_time: float = 0.0  # game-time seconds (fixed physics steps); combo clock — frozen by
                             # pause and unaffected by slow-mo/hit-stop (daily score fairness)
+var _paid_guard: PaidRunGuard
+var _paid_exiting: bool = false
 
 
 func _ready() -> void:
@@ -76,7 +78,8 @@ func _ready() -> void:
 	_mode = SeedManager.mode
 	_level = ContentCatalog.level_at(SeedManager.campaign_level) if _mode == SeedManager.Mode.CAMPAIGN else null
 	_daily_seed = SeedManager.daily_seed
-	var char_idx: int = DailySeed.to_index(_daily_seed, CHAR_SALT, ContentCatalog.CHARACTERS.size()) if _daily else ContentCatalog.character_index(Economy.selected_character())
+	if not _enter_paid_guard(): return
+	var char_idx: int = ContentCatalog.character_index(_paid_guard.loadout().character)
 	# Connect signals ONCE — nodes (arena/player/enemies-root/HUD) persist across stages;
 	# only the arena config + enemy set change per stage.
 	_arena.area_captured.connect(_on_area_captured)
@@ -96,7 +99,9 @@ func _ready() -> void:
 	_near_miss.near_miss.connect(_on_near_miss)
 	_near_miss.danger_changed.connect(_overlay.set_danger)  # continuous proximity vignette
 	# Pre-run boosts (consumables): policy-gated (off in Daily / boost-locked levels), consumed once.
+	if not _paid_guard.check_access(): return
 	var boost_fx: Dictionary = _resolve_boosts()
+	if not _paid_guard.check_access(): return
 	var base_lives: int = _level.lives if _level != null else BALANCE.start_lives
 	var start_lives: int = base_lives + int(boost_fx["extra_lives"])
 	_slow_start_scale = float(boost_fx["slow_scale"])
@@ -104,6 +109,7 @@ func _ready() -> void:
 	_coin_multiplier = float(boost_fx["coin_multiplier"])
 	GameState.start_run(start_lives, BALANCE.base_points, BALANCE.combo_window,
 		BALANCE.exposed_points_per_sec, BALANCE.exposed_cap_sec, BALANCE.life_loss_penalty)
+	if not _paid_guard.check_access(): return
 	_hud.setup(start_lives)
 	_hud.set_daily(_daily, _daily_seed)
 	_begin_grace(start_grace_duration)  # nobody dies before their first step
@@ -113,8 +119,11 @@ func _ready() -> void:
 	# onto the AudioManager autoload.
 	AudioManager.control_scheme_changed.connect(_on_scheme_setting_changed)
 	_start_stage(0)             # configures arena + player + enemies + living/near-miss refs
+	if not _paid_guard.check_access(): return
 	_apply_character(char_idx)  # character is constant across stages (set after arena exists)
+	if not _paid_guard.check_access(): return
 	_on_scheme_changed(int(_player.control_scheme))
+	if not _paid_guard.check_access(): return
 	_setup_leaderboard()
 	_setup_missions()
 	AudioManager.stop_music()  # in-run is silent (no game-music track); menu music resumes on return
@@ -170,12 +179,13 @@ func _resolve_boosts() -> Dictionary:
 	var campaign_allows: bool = _level.boosts_allowed if _level != null else true
 	var fx: Dictionary = BoostEffects.resolve(_mode, ContentCatalog.BOOSTS, armed, counts, campaign_allows)
 	for id in fx["consume"]:
-		Economy.consume_boost(id)
+		if not _paid_guard.consume_once(StringName(id), Economy.consume_boost.bind(id)): break
 	return fx
 
 
 ## Updates game-time clocks, grace and timed effects on live physics steps.
 func _physics_process(delta: float) -> void:
+	if _paid_exiting or not _paid_guard.check_access(): return
 	# Game-time clock (combo window source): advances only on live physics steps, so pausing
 	# freezes it and slow-mo/hit-stop don't shrink the window in game terms.
 	if GameState.is_playing():
@@ -244,12 +254,13 @@ func _apply_character(index: int) -> void:
 ## — they carry across stages. Capture/seed/grid algorithms are not modified; this only
 ## orchestrates which arena/enemies are active.
 func _start_stage(stage: int) -> void:
+	if not _paid_guard.check_access(): return
 	_advancing = false
 	_current_stage = stage
 	if _mode == SeedManager.Mode.CAMPAIGN and _level != null:
 		_apply_campaign_level()
 		return
-	var base_arena: int = 0 if _daily else ContentCatalog.arena_index(Economy.selected_arena())
+	var base_arena: int = 0 if _daily else ContentCatalog.arena_index(_paid_guard.loadout().arena)
 	var spec: Dictionary = StagePlan.compute(
 		_daily, _daily_seed, base_arena, stage, ContentCatalog.ARENAS.size(),
 		PROGRESSION.speed_ramp_per_stage, PROGRESSION.speed_cap,
@@ -378,6 +389,7 @@ func _spawn_stage_enemies(spec: Dictionary, override_types: Array = []) -> void:
 ## Daily/Free are single-arena and win at target (18a redirect). Deferred from
 ## _on_area_captured so the arena isn't rebuilt inside the capture signal. Lives + score carry over.
 func _advance_stage() -> void:
+	if not _paid_guard.check_access(): return
 	if not GameState.is_playing():
 		return
 	var next: int = _current_stage + 1
@@ -453,6 +465,7 @@ func _begin_grace(duration: float) -> void:
 ## Shared life-loss pipeline: an enemy touched the active trail, OR the player crossed its own
 ## trail (self_hit). Same feedback + fail_trail + respawn + lose_life for both.
 func _on_trail_failed() -> void:
+	if _paid_exiting or not _paid_guard.check_access(): return
 	if not GameState.is_playing():
 		return
 	if _death_grace_timer > 0.0:
@@ -498,6 +511,7 @@ func _on_run_won(final_score: int) -> void:
 ## Run end: daily leaderboard submit + mission evaluation (missions are the currency source).
 ## Campaign win also records stars (best kept -> unlocks the next level) + shows them on the result.
 func _on_run_ended(score: int) -> void:
+	if _paid_exiting or not _paid_guard.check_access(): return
 	_submit_run(score)
 	_update_missions(score)
 	_show_endless_result_stage()
@@ -518,6 +532,7 @@ func _show_endless_result_stage() -> void:
 
 
 func _on_area_captured(percent: float, cells: Array) -> void:
+	if _paid_exiting: return
 	_evacuate_enemies_from_captured_cells()  # Evacuate stranded enemies after every capture.
 	_hud.update_percent(percent)
 	_last_percent = percent
@@ -618,6 +633,7 @@ func _exit_tree() -> void:
 
 
 func _on_retry() -> void:
+	if not _paid_guard.check_access(): return
 	get_tree().reload_current_scene()
 
 
@@ -629,6 +645,7 @@ func _on_menu() -> void:
 
 ## Campaign win -> advance to the next level (already validated unlocked before the button showed).
 func _on_next() -> void:
+	if not _paid_guard.check_access(): return
 	SeedManager.enter_campaign(SeedManager.campaign_level + 1)
 	get_tree().reload_current_scene()  # re-runs _ready with the new campaign_level
 
@@ -647,11 +664,46 @@ func _input(event: InputEvent) -> void:
 			SeedManager.advance_day()  # preview next day's challenge
 			get_tree().reload_current_scene()
 		elif event.keycode == KEY_C and not SeedManager.is_daily:
-			# Cycle the persisted character selection, then rebuild.
-			var ci: int = (ContentCatalog.character_index(Economy.selected_character()) + 1) % ContentCatalog.CHARACTERS.size()
-			Economy.set_selected_character(ContentCatalog.CHARACTERS[ci].id)
-			get_tree().reload_current_scene()
+			_cycle_accessible("character")
 		elif event.keycode == KEY_V and not SeedManager.is_daily:
-			var ai: int = (ContentCatalog.arena_index(Economy.selected_arena()) + 1) % ContentCatalog.ARENAS.size()
-			Economy.set_selected_arena(ContentCatalog.ARENAS[ai].id)
-			get_tree().reload_current_scene()
+			_cycle_accessible("arena")
+
+
+## Single entry boundary, before boosts, missions, gameplay state or arena initialization.
+func _enter_paid_guard() -> bool:
+	_paid_guard = PaidRunGuard.new(); _paid_guard.configure(_access_session(), Economy)
+	_paid_guard.authority_lost.connect(_paid_access_lost)
+	add_child(_paid_guard)
+	return _paid_guard.enter(_mode, _daily_seed, SeedManager.campaign_level)
+
+
+## Existing persistent owner; overridden only by isolated gameplay integration fixtures.
+func _access_session() -> Node:
+	return PurchaseService.paid_session()
+
+
+## Freeze immediately, then leave through the existing menu/cleanup path without a run result.
+func _paid_access_lost() -> void:
+	if _paid_exiting: return
+	_paid_exiting = true
+	process_mode = Node.PROCESS_MODE_DISABLED
+	get_tree().paused = true
+	_finish_paid_exit.call_deferred()
+
+
+func _finish_paid_exit() -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	GameState.reset()
+	_on_menu()
+
+
+## Debug shortcuts use the same access boundary and never persist paid-only equipment.
+func _cycle_accessible(kind: String) -> void:
+	if not _paid_guard.check_access(): return
+	var entries: Array = ContentCatalog.CHARACTERS if kind == "character" else ContentCatalog.ARENAS
+	var selected: StringName = _access_session().loadout()[kind]
+	var index: int = ContentCatalog.character_index(selected) if kind == "character" else ContentCatalog.arena_index(selected)
+	for offset: int in range(1, entries.size() + 1):
+		if _access_session().select_content(kind, entries[(index + offset) % entries.size()].id):
+			get_tree().reload_current_scene(); return

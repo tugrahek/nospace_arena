@@ -220,3 +220,25 @@ func test_token_infrastructure_failure_pauses_without_unbounded_non_dispatch_ret
 	assert_eq(_store.records[r.id].meta.phase, "PAUSED")
 	_coordinator.wake(); await _frames()
 	assert_eq(_account.forced.size(), 1, "no loop when auth failure happens before a dispatch")
+
+
+func test_current_owner_observations_are_sanitized_and_storage_failure_is_not_empty_success() -> void:
+	var record: Dictionary = await _seed("PAUSED")
+	var observed: Dictionary = await _coordinator.current_observations()
+	assert_true(observed.ok); assert_eq(observed.records, [{"id": record.id, "phase": "PAUSED", "reason": record.reason}])
+	assert_eq(observed.records[0].size(), 3)
+	_store.fail = "list"
+	observed = await _coordinator.current_observations()
+	assert_false(observed.ok); assert_true(observed.records.is_empty())
+
+
+func test_account_change_during_observation_read_cannot_show_original_owner_records() -> void:
+	await _seed("PAUSED"); _store.delay = true
+	var responses: Array[Dictionary] = []
+	_observe_into(responses); _account.switch("owner-b"); await _frames()
+	assert_eq(responses.size(), 1); assert_false(responses[0].ok)
+	assert_true(responses[0].records.is_empty())
+
+
+func _observe_into(responses: Array[Dictionary]) -> void:
+	responses.append(await _coordinator.current_observations())

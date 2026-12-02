@@ -261,10 +261,7 @@ func _layout_frontier() -> void:
 
 
 func _on_select(kind: String, id: StringName) -> void:
-	if kind == "character":
-		Economy.set_selected_character(id)
-	else:
-		Economy.set_selected_arena(id)
+	PurchaseService.paid_session().select_content(kind, id)
 	_request_refresh()
 
 

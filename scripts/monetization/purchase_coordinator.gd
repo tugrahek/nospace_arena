@@ -335,3 +335,15 @@ func _session_changed(_uid: String, _generation: int) -> void:
 	_evidence.preserve_all()
 	if not original.is_empty(): _progress(int(original.token), int(original.epoch), &"blocked")
 	wake()
+
+
+## Current-owner presentation only; no tokens, bindings, handles or stale observations.
+func current_observations() -> Dictionary:
+	var epoch: int = _epoch
+	if not _current(epoch): return {"ok": false, "records": []}
+	var listed: Dictionary = await _store.execute("list")
+	if not _current(epoch) or not listed.ok: return {"ok": false, "records": []}
+	var result: Array[Dictionary] = []
+	for record: Dictionary in listed.data.records:
+		result.append({"id": record.id, "phase": record.phase, "reason": record.reason})
+	return {"ok": true, "records": result}

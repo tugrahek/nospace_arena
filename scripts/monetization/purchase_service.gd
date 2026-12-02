@@ -37,6 +37,7 @@ var _recovery_requested: bool = false
 var _recovery_needs_query: bool = false
 var _recovery_query_token: int = 0
 var _coordinator: Node
+var _paid_session: PaidStoreSession
 
 
 func _ready() -> void:
@@ -51,7 +52,23 @@ func _ready() -> void:
 		_coordinator = PurchaseCoordinator.new()
 		_coordinator.configure(AccountService, api, store, _backend, self)
 		add_child(store); add_child(api); add_child(_coordinator)
+	if _paid_session == null:
+		_paid_session = PaidStoreSession.new()
+		_paid_session.configure(AccountService, Economy, self, _coordinator)
+	add_child(_paid_session)
 	initialize()
+
+
+## One persistent paid owner; Store views never construct financial coordinators.
+func paid_session() -> PaidStoreSession:
+	return _paid_session
+
+
+## Pre-initialization seam; a live session cannot be replaced or transferred.
+func configure_paid_session(session: PaidStoreSession) -> bool:
+	if _backend_locked or _paid_session != null or session == null or session.get_parent() != null: return false
+	_paid_session = session
+	return true
 
 
 func _exit_tree() -> void:
