@@ -42,6 +42,7 @@ var _responses: Array[Dictionary]
 var _transports: Array[Transport]
 var _cancelled: Array[int]
 var _economy: Dictionary
+var _paid_view: PaidProjection
 
 
 func before_each() -> void:
@@ -55,9 +56,20 @@ func before_each() -> void:
 	_client = Client.new()
 	assert_true(_client.configure(_account, _factory, Client.MOCK_ORIGIN))
 	assert_true(_client.configure_attempt_permit(func(_r: int, _a: int, _op: StringName, _f: Dictionary) -> bool: return true))
+	_paid_view = PaidProjection.new(); _paid_view.configure(_account); add_child_autofree(_paid_view); _paid_view.set_connected()
+	assert_true(_client.configure_projection(_paid_view))
+	assert_true(_client.configure_paid_permits(_paid_grant, _paid_consume))
 	add_child_autofree(_client)
 	_client.request_completed.connect(_record)
 	_client.request_cancelled.connect(func(request: int) -> void: _cancelled.append(request))
+
+
+func _paid_grant(_r: int, _a: int, _op: StringName, fields: Dictionary, _epoch: int) -> Dictionary:
+	return {"ticket": ID, "fields": {"requestId": fields.requestId, "itemKind": "character", "itemId": "drag", "catalogVersion": 1}}
+
+
+func _paid_consume(_r: int, _a: int, _op: StringName, _fields: Dictionary, _epoch: int, _ticket: String) -> bool:
+	return true
 
 
 func after_each() -> void:

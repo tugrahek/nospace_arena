@@ -16,11 +16,13 @@ import org.json.JSONObject
 class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     private val main = Handler(Looper.getMainLooper())
     private var binding = 0L
+    @Volatile private var paidBinding = 0L
     @Volatile private var alive = false
     override fun getPluginName() = "NoSpaceAccount"
     override fun getPluginSignals() = setOf(SignalInfo("account_event", Long::class.javaObjectType,
         Long::class.javaObjectType, String::class.java, String::class.java, String::class.java),
-        SignalInfo("recovery_event", Long::class.javaObjectType, Long::class.javaObjectType, String::class.java, String::class.java))
+        SignalInfo("recovery_event", Long::class.javaObjectType, Long::class.javaObjectType, String::class.java, String::class.java),
+        SignalInfo("paid_spend_event", Long::class.javaObjectType, Long::class.javaObjectType, String::class.java, String::class.java))
 
     override fun onMainCreate(activity: Activity?): View? {
         if (activity == null) return null
@@ -29,8 +31,10 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         val controller = Runtime.controller ?: SessionController(port).also { Runtime.controller = it }
         if (Runtime.recovery == null) {
             val gate = RecoverySessionGate(controller::recoveryPrincipal)
-            Runtime.recovery = AndroidRecoveryStore.create(activity.applicationContext, gate)
+            val stores = AndroidRecoveryStore.create(activity.applicationContext, gate)
+            Runtime.recovery = stores.purchase
             Runtime.recoveryController = RecoveryPluginController(Runtime.recovery!!, gate, Runtime.io, Executor { })
+            Runtime.paidController = PaidSpendPluginController(stores.paid, gate, Runtime.io)
         }
         port.setActivity(activity)
         binding = controller.attach { event ->
@@ -41,6 +45,9 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         Runtime.recoveryController?.attach({ event ->
             if (alive) emitSignal("recovery_event", event.request, event.generation, event.kind, JSONObject(event.data).toString())
         }, Executor { command -> godot.runOnRenderThread { command.run() } })
+        paidBinding = Runtime.paidController?.attach({ event ->
+            if (alive) emitSignal("paid_spend_event", event.request, event.generation, event.kind, JSONObject(event.data).toString())
+        }, Executor { command -> godot.runOnRenderThread { command.run() } }) ?: 0L
         return null
     }
 
@@ -49,6 +56,7 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         if (Runtime.controller?.detach(binding) == true) {
             Runtime.port?.setActivity(null)
             Runtime.recoveryController?.detach()
+            Runtime.paidController?.detach()
         }
     }
 
@@ -67,6 +75,15 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         main.post { if (alive) Runtime.recoveryController?.submit(request, generation, operation, id, revision, fields) }
     }
 
+    /** Paid journal has a separate typed protocol and event namespace. */
+    @UsedByGodot fun paidSpend(request: Long, generation: Long, operation: String, id: String, revision: Long, fields: Array<String>) {
+        main.post { if (alive) Runtime.paidController?.submit(request, generation, operation, id, revision, fields) }
+    }
+
+    /** Capture accepted native lease and payload synchronously, without journal IO or caller UID. */
+    @UsedByGodot fun capturePaidSpend(generation: Long, kind: String, item: String, catalog: Long): String =
+        if (alive) Runtime.paidController?.capture(generation, kind, item, catalog, paidBinding).orEmpty() else ""
+
     private fun onMain(action: (SessionController) -> Unit) {
         main.post { if (alive) Runtime.controller?.let(action) }
     }
@@ -75,6 +92,7 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
         // Process-local accepted trust and serialized recovery IO; deployment remains disabled.
         var recovery: PurchaseRecoveryStore? = null
         var recoveryController: RecoveryPluginController? = null
+        @Volatile var paidController: PaidSpendPluginController? = null
         val io = Executors.newSingleThreadExecutor { task -> Thread(task, "NoSpaceRecovery").apply { isDaemon = true } }
         var port: FirebaseSessionPort? = null
         var controller: SessionController? = null

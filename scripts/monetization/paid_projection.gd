@@ -60,6 +60,11 @@ func set_connected() -> bool:
 	return true
 
 
+## Dispatch fencing only; this does not establish paid ownership.
+func dispatch_epoch() -> int:
+	return _epoch if _connected and not _blocked and _current(_uid, _generation) else 0
+
+
 ## Explicit invalidation cannot reset same-session version or integrity evidence.
 func clear() -> void:
 	set_offline()

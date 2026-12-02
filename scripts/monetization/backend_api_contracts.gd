@@ -181,11 +181,14 @@ class StrictJson extends RefCounted:
 	const MAX_ARRAY_ITEMS: int = 4
 	const MAX_NODES: int = 1024
 	var nodes: int = 0
+	var array_limit: int = MAX_ARRAY_ITEMS
+	var node_limit: int = MAX_NODES
 	var text: String
 	var position: int = 0
 	var parsed: Variant
-	func _init(value: String) -> void:
+	func _init(value: String, max_array_items: int = MAX_ARRAY_ITEMS, max_nodes: int = MAX_NODES) -> void:
 		text = value
+		array_limit = max_array_items; node_limit = max_nodes
 	func valid() -> bool:
 		if not _value(0): return false
 		_space()
@@ -195,7 +198,7 @@ class StrictJson extends RefCounted:
 	func _value(depth: int) -> bool:
 		_space()
 		nodes += 1
-		if position >= text.length() or depth > MAX_DEPTH or nodes > MAX_NODES: return false
+		if position >= text.length() or depth > MAX_DEPTH or nodes > node_limit: return false
 		if text[position] == "{": return _object(depth + 1)
 		if text[position] == "[": return _array(depth + 1)
 		if text[position] == '"':
@@ -246,7 +249,7 @@ class StrictJson extends RefCounted:
 			parsed = values
 			return true
 		while position < text.length():
-			if values.size() >= MAX_ARRAY_ITEMS or not _value(depth): return false
+			if values.size() >= array_limit or not _value(depth): return false
 			values.append(parsed)
 			_space()
 			if _take("]"):

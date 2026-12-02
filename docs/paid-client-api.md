@@ -1,7 +1,8 @@
 # Paid client API and entitlement projection (34E.2c.4a)
 
-Disabled client foundation only. No Store, gameplay, earned economy, native journal,
-coordinator, production origin, backend or Billing change. REAL_PURCHASES_ENABLED=false.
+Disabled client foundation only. The separate native journal/coordinator extension
+is documented in [paid-spend-coordinator.md](paid-spend-coordinator.md). No Store,
+gameplay, earned economy, production origin or backend activation. REAL_PURCHASES_ENABLED=false.
 Production transport and audit scalability remain OPEN; prices unapproved, physical
 acceptance PENDING. Native worker/recovery budgets are unchanged.
 
@@ -16,7 +17,8 @@ Only four eligible permanent item identities are accepted. Catalog/entitlement a
 are bounded at four, identities unique; full entitlement grant versions form1..N.
 Historical/current snapshots, signed current balance, outcome-specific zero/positive
 debits, UTC calendar timestamps and version/item/request correspondence are validated.
-Receipt lookup verifies historical requestId; POST verifies the complete original payload.
+Wire receipt lookup verifies historical requestId; journal-bound dispatch additionally
+verifies the complete original payload before projection acceptance, as POST does.
 A historical spendId is validated as opaque; server financial identity remains authority.
 
 Strict JSON now accepts arrays (max4 elements per array, depth8,1024 value nodes), preserving
@@ -27,14 +29,15 @@ TLS/hostname verification, fixed HTTPS origin/443, no redirects,30s timeout,32Ki
 
 Financial POST is restricted to pre-tree injected transports at the reserved mock origin.
 The gate runs BEFORE token acquisition and AGAIN at every dispatch, including the one
-trusted401 auth retry. There is no real financial dispatch, journal or permit implementation
-in4a. Trusted401 may refresh once and retry identical bytes only in mock tests. Other
+trusted401 auth retry. Both paid POST and receipt now additionally require native
+durable reserve/consume capabilities and a current projection connectivity epoch.
+Trusted401 may refresh once with another durable permit and identical bytes only in mock tests. Other
 errors never cause automatic POST retries. Actual production origin remains empty.
 
 New exact409/503 backend error pairs are recognized. Receipt404 is delivered as
 receipt_unknown with no data, never failed/unpaid: an original POST may still be in flight.
 Timeout, malformed/non-JSON and oversized responses yield transport_unknown, with no raw
-body/token exposure. Original requestId/payload reconciliation is mandatory in4b.
+body/token exposure. Original requestId/payload reconciliation is enforced by4b.
 
 ## Session-local projection
 

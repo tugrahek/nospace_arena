@@ -107,14 +107,18 @@ still required. No financial action occurs in this foundation.
 
 ## Capacity, retries and retention
 
-Global limits are 256 records and 16 MiB of reserved encrypted content, including
-other owners, reservations and quarantine. Each reservation charges two 64 KiB
-slots before any future Billing launch, so the byte ceiling conservatively permits
-128 full reservations. The complete encrypted footprint is bounded and checked;
+Global limits are 256 records/16 MiB shared with the separate paid spending journal,
+including other owners, reservations and quarantine. Each reservation charges two
+64 KiB slots before any future Billing launch. Android also reserves metadata
+headroom and measures allocated blocks; fresh capacity is at most85 records,
+potentially fewer with observed overhead (128 is the content-only ceiling).
+Existing valid legacy reservations remain updateable at full quota. See the
+[shared storage and retention policy](paid-spend-coordinator.md#shared-reservations-and-retention-open-production-requirement).
+The complete encrypted footprint is bounded and checked;
 malformed/oversized/unknown entries block new reservations without being removed.
 An inactive historical slot is removed before its AtomicFile replacement so an
-additional third full slot is not needed. Filesystem metadata overhead is outside
-the content budget. Insufficient disk space still fails closed, even below quota.
+additional third full slot is not needed. Both namespaces use the same process
+monitor and capacity scan. Insufficient disk space fails closed, even below quota.
 
 There is no silent eviction or automatic pruning. Retry units are persisted before
 actual verify HTTP dispatch, bounded to five across restarts, and cannot be reset by the caller.

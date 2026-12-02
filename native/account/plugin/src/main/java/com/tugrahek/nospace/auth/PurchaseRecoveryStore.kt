@@ -6,7 +6,8 @@ import java.util.UUID
 
 /** No financial operations, network, timers, deletion or engine-facing UID arguments exist here. */
 internal class PurchaseRecoveryStore(private val packageName: String, private val deployment: String,
-    private val gate: RecoverySessionGate, private val files: RecoveryFiles, private val crypto: RecoveryCrypto) {
+    private val gate: RecoverySessionGate, private val files: RecoveryFiles, private val crypto: RecoveryCrypto,
+    private val budget: RecoveryStorageBudget = RecoveryStorageBudget(listOf(files to 32))) {
     class CheckoutHandle internal constructor() { override fun toString() = "CheckoutHandle" }
     class Reservation(val id: String, val handle: CheckoutHandle) { override fun toString() = "RecoveryReservation" }
     private class Capability(val original: ByteArray, val id: String, val owner: String)
@@ -204,14 +205,12 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
     }
 
     private fun recordNames(): Set<String> {
+        budget.check(false)
         val names = files.names()
         if (names.any { !it.matches(Regex("[a-f0-9]{64}_[a-f0-9]{32}\\.[ab]")) }) {
             throw RecoveryFailure("storage_unavailable")
         }
         val records = names.map { it.substringBeforeLast('.') }.toSet()
-        if (records.size > MAX_RECORDS || records.size.toLong() * RESERVATION_BYTES > MAX_BYTES) {
-            throw RecoveryFailure("capacity_exceeded")
-        }
         // Validate the global encrypted footprint, including other owners and quarantine, without decrypting it.
         if (names.any { (files.read(it) ?: throw RecoveryFailure("storage_unavailable")).size > SLOT_BYTES }) {
             throw RecoveryFailure("capacity_exceeded")
@@ -220,8 +219,7 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
     }
 
     private fun ensureCapacity() {
-        val count = recordNames().size
-        if (count >= MAX_RECORDS || (count + 1L) * RESERVATION_BYTES > MAX_BYTES) throw RecoveryFailure("capacity_exceeded")
+        budget.check(true)
     }
 
     private fun aad(id: String, owner: String) = RecoveryCrypto.aad(packageName, deployment, owner, id)
@@ -236,7 +234,7 @@ internal class PurchaseRecoveryStore(private val packageName: String, private va
     }
 
     companion object {
-        private val LOCK = Any()
+        private val LOCK = RecoveryStorageBudget.LOCK
         const val MAX_RECORDS = 256
         const val MAX_BYTES = 16L * 1024 * 1024
         const val SLOT_BYTES = 64 * 1024

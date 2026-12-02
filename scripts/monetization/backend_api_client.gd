@@ -21,6 +21,15 @@ var _active: Dictionary = {}
 var _http: Node
 var _projection: Node
 var _attempt_permit: Callable
+var _paid_guard: PaidSpendDispatchGuard
+
+
+## Separate paid journal permits; the existing Play coordinator keeps its own permit protocol.
+func configure_paid_permits(reserve: Callable, consume: Callable) -> bool:
+	if is_inside_tree() or _paid_guard != null or _account == null or _projection == null: return false
+	if not reserve.is_valid() or not consume.is_valid(): return false
+	_paid_guard = PaidSpendDispatchGuard.new(_account, _projection, reserve, consume)
+	return true
 
 
 ## Optional paid projection receives dispatch-bound tickets, not response-time epochs.
@@ -136,6 +145,7 @@ func _start(operation: StringName, fields: Dictionary) -> int:
 	if operation == &"paid_unlock" and not (_factory.is_valid() and _origin == MOCK_ORIGIN): return 0
 	var dto: Dictionary = Paid.request(operation, fields) if Paid.operation(operation) else Contracts.request(operation, fields)
 	if operation in [&"verify", &"status"] and not _attempt_permit.is_valid(): return 0
+	if operation in [&"paid_unlock", &"paid_receipt"] and _paid_guard == null: return 0
 	var uid: String = _account.current_uid()
 	if dto.is_empty() or uid.is_empty() or _next_request >= Contracts.MAX_SAFE_INTEGER: return 0
 	_next_request += 1
@@ -227,6 +237,7 @@ func _dispatch(token: String) -> void:
 	_active.attempt += 1
 	var request: int = _active.request
 	var attempt: int = _active.attempt
+	if not await _authorize_paid(request, attempt): return
 	if _active.operation in [&"verify", &"status"]:
 		var allowed: Variant = await _attempt_permit.call(request, attempt, _active.operation, _active.dto.fields.duplicate(true))
 		if _active.is_empty() or _active.request != request or _active.attempt != attempt: return
@@ -237,6 +248,7 @@ func _dispatch(token: String) -> void:
 			_finish(&"permit_unavailable")
 			return
 	_http = _factory.call() if _factory.is_valid() else new_http_request()
+	if not _current(): _cancel(); return
 	if _http == null or _http.get_parent() != null:
 		_finish(&"transport_unknown")
 		return
@@ -254,8 +266,19 @@ func _dispatch(token: String) -> void:
 		_finish(&"transport_unknown")
 
 
+func _authorize_paid(request: int, attempt: int) -> bool:
+	if _active.operation not in [&"paid_unlock", &"paid_receipt"]: return true
+	var epoch: int = await _paid_guard.authorize(request, attempt, _active.operation, _active.dto.fields, _active.uid, _active.generation)
+	if _active.is_empty() or _active.request != request or _active.attempt != attempt: return false
+	if not _current(): _cancel(); return false
+	if epoch == 0: _finish(&"permit_unavailable"); return false
+	_active.paid_epoch = epoch
+	return true
+
+
 ## No response path may mint a fresh connectivity ticket.
 func _bind_projection(request: int, attempt: int) -> bool:
+	if _active.operation in [&"paid_unlock", &"paid_receipt"] and _active.get("paid_epoch", 0) != _paid_guard.epoch(): return false
 	if not Paid.operation(_active.operation) or _projection == null: return true
 	if not is_instance_valid(_projection): return false
 	_active.projection_ticket = _projection.begin_dispatch(request, attempt, _active.uid, _active.generation, _active.operation, _active.dto.fields)
@@ -273,6 +296,8 @@ func _on_http_completed(result: int, status: int, headers: PackedStringArray, bo
 		return
 	var data: Dictionary = Contracts.decode(body)
 	var valid: bool = Paid.success(_active.operation, data, _active.dto.fields) if Paid.operation(_active.operation) else Contracts.success(_active.operation, data, _active.dto.fields)
+	if valid and _active.operation in [&"paid_unlock", &"paid_receipt"]:
+		if data.historicalOutcome.request != _paid_guard.expected(): _finish(&"spending_integrity_conflict"); return
 	if status == 200 and valid:
 		_finish(&"ok", data)
 		return
