@@ -10,7 +10,8 @@ const COINS: Dictionary = {"coins_500": 500, "coins_1500": 1500, "coins_4000": 4
 const ERROR_CODES: Dictionary = {
 	400: ["invalid-request"], 401: ["unauthenticated"], 404: ["not-found"],
 	405: ["method-not-allowed"], 413: ["request-too-large"], 415: ["unsupported-media-type"],
-	429: ["rate-limited"], 503: ["authentication-unavailable", "temporarily-unavailable", "service-not-configured"],
+	409: ["request-conflict", "spending-review-required", "audit-limit-exceeded", "allocation-limit-exceeded"],
+	429: ["rate-limited"], 503: ["authentication-unavailable", "temporarily-unavailable", "service-not-configured", "catalog-unavailable", "spending-unavailable"],
 }
 
 
@@ -174,9 +175,12 @@ static func _utf8(bytes: PackedByteArray) -> bool:
 	return true
 
 
-## Backend DTOs contain objects/primitives only. Arrays and noncanonical numbers are rejected.
+## Bounded JSON objects/arrays; noncanonical numbers and duplicate keys are rejected.
 class StrictJson extends RefCounted:
 	const MAX_DEPTH: int = 8
+	const MAX_ARRAY_ITEMS: int = 4
+	const MAX_NODES: int = 1024
+	var nodes: int = 0
 	var text: String
 	var position: int = 0
 	var parsed: Variant
@@ -190,8 +194,10 @@ class StrictJson extends RefCounted:
 		while position < text.length() and text[position] in [" ", "\t", "\r", "\n"]: position += 1
 	func _value(depth: int) -> bool:
 		_space()
-		if position >= text.length() or depth > MAX_DEPTH: return false
+		nodes += 1
+		if position >= text.length() or depth > MAX_DEPTH or nodes > MAX_NODES: return false
 		if text[position] == "{": return _object(depth + 1)
+		if text[position] == "[": return _array(depth + 1)
 		if text[position] == '"':
 			var start: int = position
 			if not _string(): return false
@@ -229,6 +235,22 @@ class StrictJson extends RefCounted:
 			_space()
 			if _take("}"):
 				parsed = seen
+				return true
+			if not _take(","): return false
+		return false
+	func _array(depth: int) -> bool:
+		position += 1
+		_space()
+		var values: Array = []
+		if _take("]"):
+			parsed = values
+			return true
+		while position < text.length():
+			if values.size() >= MAX_ARRAY_ITEMS or not _value(depth): return false
+			values.append(parsed)
+			_space()
+			if _take("]"):
+				parsed = values
 				return true
 			if not _take(","): return false
 		return false

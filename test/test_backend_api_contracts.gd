@@ -83,7 +83,7 @@ func test_strict_json_rejects_duplicate_keys_and_permissive_syntax_without_loggi
 		'{"a":1,}', '{"a":01}', '{"a":1.0}', '{"a":1e0}', '{"a":9007199254740991.1}',
 		'{"a":9007199254740992}', '{"a":-9007199254740992}', '{"a":true}extra',
 		'{"a":"bad\nnewline"}', '{"a":"\\uD800"}', '{"a":"\\uDC00"}', '{"a":"\\z"}',
-		'{"a":[]}', '<html>synthetic-secret</html>', '{"a":']:
+		'<html>synthetic-secret</html>', '{"a":']:
 		assert_true(Contracts.decode(json.to_utf8_buffer()).is_empty())
 	assert_eq(Contracts.decode('{"a":"\\uD83D\\uDE00"}'.to_utf8_buffer()), {"a": "😀"})
 	assert_eq(Contracts.decode('{"n":9007199254740991}'.to_utf8_buffer()).n, Contracts.MAX_SAFE_INTEGER)

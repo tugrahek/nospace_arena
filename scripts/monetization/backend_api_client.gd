@@ -2,6 +2,7 @@ class_name BackendApiClient
 extends Node
 
 ## Disabled-by-default transport foundation; no startup requests or purchase orchestration.
+const Paid = preload("res://scripts/monetization/paid_api_contracts.gd")
 const Contracts = preload("res://scripts/monetization/backend_api_contracts.gd")
 const TRUSTED_ORIGIN: String = ""
 const MOCK_ORIGIN: String = "https://api.nospace.invalid"
@@ -18,7 +19,15 @@ var _configured: bool = false
 var _next_request: int = 0
 var _active: Dictionary = {}
 var _http: Node
+var _projection: Node
 var _attempt_permit: Callable
+
+
+## Optional paid projection receives dispatch-bound tickets, not response-time epochs.
+func configure_projection(projection: Node) -> bool:
+	if is_inside_tree() or _projection != null or projection == null: return false
+	_projection = projection
+	return true
 
 
 ## A verify/status dispatch requires a durable coordinator permit, including authentication retries.
@@ -102,15 +111,36 @@ func checkout_status(intent_id: Variant) -> int:
 	return _start(&"status", {"intentId": intent_id})
 
 
+## Read-only paid catalog; no default prices or activation.
+func paid_catalog() -> int:
+	return _start(&"paid_catalog", {})
+
+
+## Mock-only financial dispatch until the durable native journal/permit gate ships.
+func paid_unlock(request_id: Variant, item_kind: Variant, item_id: Variant, catalog_version: Variant) -> int:
+	return _start(&"paid_unlock", {"requestId": request_id, "itemKind": item_kind, "itemId": item_id, "catalogVersion": catalog_version})
+
+
+## Receipt absence does not establish remote failure.
+func paid_unlock_receipt(request_id: Variant) -> int:
+	return _start(&"paid_receipt", {"requestId": request_id})
+
+
+## Complete current paid snapshot, separate from earned ownership.
+func paid_entitlements() -> int:
+	return _start(&"paid_entitlements", {})
+
+
 func _start(operation: StringName, fields: Dictionary) -> int:
 	if not is_available() or not _active.is_empty() or not is_instance_valid(_account) or not _account.is_available(): return 0
-	var dto: Dictionary = Contracts.request(operation, fields)
+	if operation == &"paid_unlock" and not (_factory.is_valid() and _origin == MOCK_ORIGIN): return 0
+	var dto: Dictionary = Paid.request(operation, fields) if Paid.operation(operation) else Contracts.request(operation, fields)
 	if operation in [&"verify", &"status"] and not _attempt_permit.is_valid(): return 0
 	var uid: String = _account.current_uid()
 	if dto.is_empty() or uid.is_empty() or _next_request >= Contracts.MAX_SAFE_INTEGER: return 0
 	_next_request += 1
 	_active = {"request": _next_request, "uid": uid, "generation": _account.session_generation(),
-		"operation": operation, "dto": dto, "refreshed": false, "token_request": 0, "attempt": 0}
+		"operation": operation, "dto": dto, "refreshed": false, "token_request": 0, "attempt": 0, "projection_ticket": null}
 	_ask_token(false)
 	return _next_request
 
@@ -188,6 +218,9 @@ static func new_http_request() -> HTTPRequest:
 
 
 func _dispatch(token: String) -> void:
+	if _active.operation == &"paid_unlock" and not (_factory.is_valid() and _origin == MOCK_ORIGIN):
+		_finish(&"spending_disabled")
+		return
 	if not _current():
 		_cancel()
 		return
@@ -209,6 +242,9 @@ func _dispatch(token: String) -> void:
 		return
 	add_child(_http)
 	_http.request_completed.connect(_on_http_completed.bind(request, attempt), CONNECT_ONE_SHOT)
+	if not _bind_projection(request, attempt):
+		_finish(&"projection_unavailable")
+		return
 	var headers: PackedStringArray = ["Authorization: Bearer " + token, "Accept: application/json"]
 	var dto: Dictionary = _active.dto
 	if dto.method == HTTPClient.METHOD_POST: headers.append("Content-Type: application/json; charset=utf-8")
@@ -216,6 +252,14 @@ func _dispatch(token: String) -> void:
 	var result: int = _http.request_raw(_origin + dto.path, headers, dto.method, dto.body)
 	if result != OK and not _active.is_empty() and _active.request == request and _active.attempt == attempt:
 		_finish(&"transport_unknown")
+
+
+## No response path may mint a fresh connectivity ticket.
+func _bind_projection(request: int, attempt: int) -> bool:
+	if not Paid.operation(_active.operation) or _projection == null: return true
+	if not is_instance_valid(_projection): return false
+	_active.projection_ticket = _projection.begin_dispatch(request, attempt, _active.uid, _active.generation, _active.operation, _active.dto.fields)
+	return _active.projection_ticket != null
 
 
 func _on_http_completed(result: int, status: int, headers: PackedStringArray, body: PackedByteArray, request: int, attempt: int) -> void:
@@ -228,17 +272,20 @@ func _on_http_completed(result: int, status: int, headers: PackedStringArray, bo
 		_finish(&"transport_unknown")
 		return
 	var data: Dictionary = Contracts.decode(body)
-	if status == 200 and Contracts.success(_active.operation, data, _active.dto.fields):
+	var valid: bool = Paid.success(_active.operation, data, _active.dto.fields) if Paid.operation(_active.operation) else Contracts.success(_active.operation, data, _active.dto.fields)
+	if status == 200 and valid:
 		_finish(&"ok", data)
 		return
 	var code: String = Contracts.error(status, data)
 	if code.is_empty():
 		_finish(&"transport_unknown")
 	elif status == 401 and not _active.refreshed:
+		_discard_projection()
 		_active.refreshed = true
 		_ask_token(true)
 	else:
-		_finish(StringName(code))
+		# Receipt absence never proves no remote debit.
+		_finish(&"receipt_unknown" if _active.operation == &"paid_receipt" and status == 404 else StringName(code))
 
 
 func _json_headers(headers: PackedStringArray) -> bool:
@@ -271,6 +318,8 @@ func _valid_auth_token(token: String) -> bool:
 
 func _finish(result: StringName, data: Dictionary = {}) -> void:
 	var context: Dictionary = _active
+	if result == &"ok" and context.get("projection_ticket") != null and is_instance_valid(_projection):
+		_projection.accept(context.projection_ticket, data)
 	_clear()
 	request_completed.emit(context.request, context.uid, context.generation, context.operation, result, data)
 
@@ -281,7 +330,14 @@ func _cancel() -> void:
 	if request != 0: request_cancelled.emit(request)
 
 
+func _discard_projection() -> void:
+	if not _active.is_empty() and _active.get("projection_ticket") != null and is_instance_valid(_projection):
+		_projection.discard(_active.projection_ticket)
+		_active.projection_ticket = null
+
+
 func _clear() -> void:
+	_discard_projection()
 	_active = {}
 	_release_http()
 

@@ -334,3 +334,54 @@ func test_destroyed_account_boundary_cannot_dispatch_or_accept_new_work() -> voi
 	assert_eq(_client.paid_wallet(), 0)
 	assert_eq(_sent.size(), 0)
 	assert_eq(_responses.size(), 0)
+
+
+func test_paid_four_endpoints_and_receipt_identity() -> void:
+	var f = preload("res://test/helpers/paid_api_fixture.gd")
+	_client.paid_catalog(); await _authenticate(); _respond(200, f.catalog())
+	assert_eq(_responses.back().result, &"ok"); assert_true(_sent.back().url.ends_with("/v1/paid-catalog"))
+	_client.paid_entitlements(); await _authenticate(); _respond(200, f.full())
+	assert_eq(_responses.back().result, &"ok")
+	_client.paid_unlock(ID, "character", "drag", 1); await _authenticate(); _respond(200, f.result())
+	assert_eq(_responses.back().result, &"ok")
+	_client.paid_unlock_receipt(ID); await _authenticate(); _respond(200, f.result())
+	assert_eq(_responses.back().result, &"ok")
+	_client.paid_unlock_receipt(BINDING); await _authenticate(); _respond(200, f.result())
+	assert_eq(_responses.back().result, &"transport_unknown")
+
+
+func test_paid_refresh_retries_identical_payload_once() -> void:
+	_client.paid_unlock(ID, "character", "drag", 1); await _authenticate()
+	_respond(401, {"error": "unauthenticated"}); await _authenticate()
+	assert_eq(_sent.size(), 2); assert_eq(_sent[0].body, _sent[1].body)
+	_respond(401, {"error": "unauthenticated"})
+	assert_eq(_auth.requests.size(), 2); assert_eq(_responses.back().result, &"unauthenticated")
+
+
+func test_paid_receipt_absence_and_transport_are_ambiguous() -> void:
+	_client.paid_unlock_receipt(ID); await _authenticate(); _respond(404, {"error": "not-found"})
+	assert_eq(_responses.back().result, &"receipt_unknown"); assert_true(_responses.back().data.is_empty())
+	_client.paid_unlock(ID, "character", "drag", 1); await _authenticate()
+	_respond(0, {}, HEADERS, HTTPRequest.RESULT_TIMEOUT)
+	assert_eq(_responses.back().result, &"transport_unknown"); assert_eq(_sent.size(), 2)
+	_client.paid_unlock_receipt(ID); await _authenticate()
+	_transports.back().request_completed.emit(0, 503, HEADERS, "<html>synthetic-secret</html>".to_utf8_buffer())
+	assert_eq(_responses.back().result, &"transport_unknown"); assert_eq(_sent.size(), 3)
+	assert_false(str(_responses).contains("synthetic-secret"))
+
+
+func test_paid_logout_during_refresh_and_late_delivery() -> void:
+	var request: int = _client.paid_unlock(ID, "character", "drag", 1); await _authenticate()
+	_respond(401, {"error": "unauthenticated"}); _account.sign_out(); _auth.owner = "owner-b"; _account.sign_in()
+	await _authenticate(); assert_eq(_sent.size(), 1); assert_eq(_cancelled, [request]); assert_eq(_responses.size(), 0)
+
+
+func test_paid_dispatch_gate_rechecked_after_token_and_refresh() -> void:
+	_client.paid_unlock(ID, "character", "drag", 1)
+	_client.set("_factory", Callable())
+	await _authenticate(); assert_eq(_sent.size(), 0); assert_eq(_responses.back().result, &"spending_disabled")
+	assert_eq(_client.paid_unlock(ID, "character", "drag", 1), 0)
+	_client.set("_factory", _factory)
+	_client.paid_unlock(ID, "character", "drag", 1); await _authenticate(); _respond(401, {"error": "unauthenticated"})
+	_client.set("_factory", Callable()); await _authenticate()
+	assert_eq(_sent.size(), 1); assert_eq(_responses.back().result, &"spending_disabled")
