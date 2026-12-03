@@ -66,7 +66,7 @@ func test_unknown_key_returns_key() -> void:
 func test_resolver_chain() -> void:
 	assert_eq(LocaleUtil.resolve("tr", "en"), "tr", "explicit choice wins")
 	assert_eq(LocaleUtil.resolve("", "tr"), "tr", "auto -> device language when supported")
-	assert_eq(LocaleUtil.resolve("", "ar"), "en", "unsupported device -> English")
+	assert_eq(LocaleUtil.resolve("", "ar"), "ar", "supported Arabic device locale")
 	assert_eq(LocaleUtil.resolve("xx", "tr"), "tr", "garbage saved value -> device chain")
 	assert_eq(LocaleUtil.resolve("", ""), "en", "nothing known -> English")
 
@@ -86,9 +86,9 @@ func test_full_device_locale_and_saved_preference() -> void:
 	assert_eq(LocaleUtil.resolve("en", "tr_TR"), "en", "saved choice wins")
 	assert_eq(LocaleUtil.resolve("tr", "ja_JP"), "tr")
 	assert_eq(LocaleUtil.resolve("invalid", "tr_CY"), "tr")
-	for unsupported: String in ["pt_PT", "ar", "hi_IN", "xx_YY", ""]:
+	for unsupported: String in ["pt_PT", "xx_YY", ""]:
 		assert_eq(LocaleUtil.resolve("", unsupported), "en", "safe fallback: " + unsupported)
-	assert_eq(LocaleUtil.SUPPORTED, ["en", "tr", "de", "fr", "es", "pt_BR", "it", "ja", "ko", "zh_Hans", "zh_Hant", "ru", "id", "vi", "pl"], "only translated locales ship")
+	assert_eq(LocaleUtil.SUPPORTED, ["en", "tr", "de", "fr", "es", "pt_BR", "it", "ja", "ko", "zh_Hans", "zh_Hant", "ru", "id", "vi", "pl", "hi", "th", "ar"], "only translated locales ship")
 
 
 func test_canonical_codes_preserve_script_and_region() -> void:

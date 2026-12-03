@@ -6,7 +6,8 @@ extends VBoxContainer
 const PALETTE = preload("res://config/palette.tres")
 const BoostIcon = preload("res://scripts/ui/boost_icon.gd")
 const HERO_HEIGHTS: Vector2 = Vector2(208.0, 320.0)
-const HERO_SHARE: float = 0.42
+const HERO_SHARE: float = 0.35
+const DESCRIPTION_LINES: int = 2
 const BOOST_ICON_SIZES: Vector2 = Vector2(112.0, 144.0)
 const BOOST_HERO_OPTICAL_OFFSET_Y: float = -15.0
 const BOOST_HERO_VISUAL_SCALE: float = 1.08
@@ -81,6 +82,9 @@ func action_disabled() -> bool:
 
 ## Bound spare showcase space while allowing wrapped text/actions to grow on short pages.
 func fit_height(available_height: float) -> void:
+	var description: Label = get_node("Description")
+	# Measure only after theme inheritance; pre-tree fallback metrics differ.
+	description.custom_minimum_size.y = description.get_line_height() * DESCRIPTION_LINES + description.get_theme_constant("line_spacing")
 	var fitted_height: float = clampf(roundf(available_height), 0.0, MAX_SHOWCASE_HEIGHT)
 	custom_minimum_size.y = fitted_height
 	_visual.custom_minimum_size.y = roundf(clampf(fitted_height * HERO_SHARE, HERO_HEIGHTS.x, HERO_HEIGHTS.y))
@@ -208,13 +212,14 @@ func _kind_name() -> String:
 class CharacterShowcasePreview:
 	extends Control
 	var effect_kind: int = 0
+	var top_inset: float = 0.0
 
 	func _ready() -> void:
 		resized.connect(queue_redraw)
 
 	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.31
+		var c := (size + Vector2(0, top_inset)) * 0.5
+		var r := minf(size.x, size.y - top_inset) * 0.31
 		draw_arc(c, r * 1.38, 0.0, TAU, 28, Color(PALETTE.accent, 0.28), 1.5, true)
 		draw_colored_polygon(PackedVector2Array([
 			c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)
@@ -239,6 +244,7 @@ class ArenaShowcasePreview:
 	var trail_color: Color = Color(0.3, 0.9, 1.0, 1.0)
 	var captured_color: Color = Color(0.2, 0.7, 1.0, 0.6)
 	var _displayed_aspect: float = 1.0
+	var top_inset: float = 0.0
 
 	func _ready() -> void:
 		resized.connect(queue_redraw)
@@ -256,11 +262,11 @@ class ArenaShowcasePreview:
 		return _displayed_aspect
 
 	func _draw() -> void:
-		var available := size - Vector2(12.0, 12.0)
+		var available := size - Vector2(12.0, 12.0 + top_inset)
 		var scale := minf(available.x / float(source_size.x), available.y / float(source_size.y))
 		var arena_size := Vector2(source_size) * scale
 		_displayed_aspect = arena_size.x / maxf(arena_size.y, 1.0)
-		var rect := Rect2((size - arena_size) * 0.5, arena_size)
+		var rect := Rect2((size - arena_size + Vector2(0, top_inset)) * 0.5, arena_size)
 		draw_rect(rect, void_color, true)
 		var captured_start := rect.position + Vector2(2.0, rect.size.y * 0.54)
 		var captured := Rect2(captured_start, Vector2(rect.size.x * 0.55, rect.end.y - captured_start.y))
@@ -272,3 +278,21 @@ class ArenaShowcasePreview:
 			head + Vector2(0, -4), head + Vector2(4, 0), head + Vector2(0, 4), head + Vector2(-4, 0)
 		]), PALETTE.text_primary)
 		draw_rect(rect, border_color, false, 2.0, true)
+
+
+## Display access inside the existing hero budget, preserving category alignment.
+func set_access_note(text: String) -> void:
+	var note := Label.new(); note.name = "AccessNote"; note.text = text
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.add_theme_font_size_override("font_size", 18)
+	note.add_theme_color_override("font_color", PALETTE.text_secondary)
+	note.anchor_left = 0.5; note.anchor_right = 0.5
+	note.offset_left = -250; note.offset_right = 250; note.offset_bottom = 36
+	_preview.set("top_inset", 36.0); _preview.add_child(note)
+
+
+## Display copy only; selection authority remains in ContentAccess/the session.
+func access_note() -> String:
+	var note: Label = _preview.get_node_or_null("AccessNote") as Label
+	return note.text if note != null else ""

@@ -159,7 +159,7 @@ func test_store_tabs_keep_existing_tr_and_en_localization() -> void:
 	await _refresh_frame()
 	assert_eq(store.get_node("SafeArea/Bounds/Frame/CategoryStrip/Tabs/Characters").text, "Karakterler")
 	assert_eq(store.get_node("SafeArea/Bounds/Frame/CategoryStrip/Tabs/Arenas").text, "Arenalar")
-	assert_eq(store.get_node("SafeArea/Bounds/Frame/CategoryStrip/Tabs/Boosts").text, "Boost'lar")
+	assert_eq(store.get_node("SafeArea/Bounds/Frame/CategoryStrip/Tabs/Boosts").text, "Takviyeler")
 	TranslationServer.set_locale("en")
 	store.set_category(store.Category.CHARACTERS)
 	await _refresh_frame()

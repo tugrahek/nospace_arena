@@ -122,7 +122,7 @@ func _check_shell(store: Control) -> void:
 	assert_almost_eq(title.get_global_rect().get_center().x, _safe_rect(store).get_center().x, 0.5, "Store title stays centered independently of balance within pixel rounding")
 	assert_lte(title.get_minimum_size().x, title.size.x + 0.1, "Store title fits beside balance")
 	assert_false(title.get_global_rect().intersects(store._coins.get_global_rect()), "header labels do not overlap")
-	for path: String in ["Header", "Header/Title", "Header/Coins", "CategoryStrip", "Scroll", "BackButton"]:
+	for path: String in ["Header", "Header/Title", "PaidPanel", "PaidPanel/Wallets", "CategoryStrip", "Scroll", "BackButton"]:
 		_inside(store.get_node(FRAME + "/" + path).get_global_rect(), _safe_rect(store), path)
 	for tab: Button in store._tabs:
 		_inside(tab.get_global_rect(), _safe_rect(store), "tab")
@@ -252,6 +252,8 @@ func test_three_category_selectors_share_bottom_position() -> void:
 				store.set_category(category)
 				await wait_process_frames(8)
 				positions.append(store._selector.global_position.y)
+				store._scroll.ensure_control_visible(store._selector)
+				await wait_process_frames(2)
 				_inside(store._selector.get_global_rect(), store._scroll.get_global_rect(), "selector accessible")
 				assert_almost_eq(store._selector.get_global_rect().end.y,
 					store._scroll.get_global_rect().end.y, 0.5)
@@ -282,6 +284,10 @@ func test_embedded_supply_uses_one_scroll_and_keeps_footer_actions_reachable() -
 			store.set_category(3)
 			await wait_process_frames(8)
 			_check_shell(store)
+			assert_false(store._paid_panel.visible, "paid panel never crowds earned-only Supply")
+			assert_true(store._supply_coins.visible)
+			assert_string_contains(store._supply_coins.text, str(Economy.balance()))
+			assert_false(store._supply_coins.get_global_rect().intersects(store._title.get_global_rect()))
 			assert_eq(store._scroll.vertical_scroll_mode, ScrollContainer.SCROLL_MODE_DISABLED)
 			_inside(store._supply.get_global_rect(), store._scroll.get_global_rect(), "Supply fits Store host")
 			var popup: SupplyPopup = store._supply

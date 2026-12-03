@@ -21,3 +21,7 @@ URL: https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e82
 Source SHA256: dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4
 
 Line metrics harmonized with Rubik headings: hhea and OS/2 typo ascent 935, descent -250, line gap 0 (1000 em); USE_TYPO_METRICS enabled. Glyph outlines and advances unchanged.
+
+Store UI catalog extension (34E.3b): retained every prior codepoint, regional
+outline, renamed family and line metric; added the new CJK Store translations.
+Existing pinned sources and OFL 1.1 license are unchanged.
