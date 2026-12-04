@@ -9,12 +9,15 @@ const COLUMNS: int = 5
 const ROWS: int = 2
 const CELL_HEIGHT: float = 108.0
 const CELL_GAP: float = 8.0
+const LABEL_BOTTOM_INSET: float = 8.0
+const TouchTargets = preload("res://scripts/ui/touch_target_sizing.gd")
 @export var checkpoint_radius: float = 14.0
 @export var endpoint_scale: float = 1.4
 var current_day: int = 1
 var completed_days: int = 0
 var selected_day: int = 1
 var checkpoints: Array[Button] = []
+var _density_override: int = 0
 
 
 func _ready() -> void:
@@ -38,8 +41,15 @@ func _ready() -> void:
 		label.add_theme_font_size_override("font_size", 22)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(label)
+		label.minimum_size_changed.connect(_layout)
 	resized.connect(_layout)
+	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN] and is_node_ready():
+		_layout.call_deferred()
 
 
 ## Binds the canonical day and a read-only preview selection.
@@ -58,13 +68,27 @@ func checkpoint_center(index: int) -> Vector2:
 		float(row) * (row_height + CELL_GAP) + row_height * 0.35)
 
 
-func _layout() -> void:
+## Cell ownership prevents expanded targets from overlapping their neighbours.
+func _layout(density_dpi: int = 0) -> void:
+	if density_dpi > 0:
+		_density_override = density_dpi
+	var dpi: int = _density_override if _density_override > 0 else TouchTargets.android_density_dpi()
+	var minimum := Vector2.ONE * CELL_HEIGHT
+	if dpi > 0:
+		minimum = minimum.max(TouchTargets.minimum_ui_size(self, dpi))
+	custom_minimum_size.y = minimum.y * ROWS + CELL_GAP
 	var row_height: float = (size.y - CELL_GAP) / ROWS
+	var cell_width: float = size.x / COLUMNS
+	var gap: float = minf(CELL_GAP, maxf(0.0, cell_width - minimum.x))
 	for index in checkpoints.size():
 		var row: int = index / COLUMNS
-		checkpoints[index].position = Vector2(size.x * (index % COLUMNS) / COLUMNS + CELL_GAP * 0.5,
+		var button: Button = checkpoints[index]
+		button.position = Vector2(cell_width * (index % COLUMNS) + gap * 0.5,
 			float(row) * (row_height + CELL_GAP))
-		checkpoints[index].size = Vector2(size.x / COLUMNS - CELL_GAP, row_height)
+		button.size = Vector2(cell_width - gap, row_height)
+		var label: Label = button.get_child(0)
+		label.offset_top = -LABEL_BOTTOM_INSET - label.get_combined_minimum_size().y
+		label.offset_bottom = -LABEL_BOTTOM_INSET
 	queue_redraw()
 
 
@@ -91,4 +115,4 @@ func _draw() -> void:
 		points.append(points[0])
 		draw_polyline(points, color, 2.0, true)
 		if day == selected_day:
-			draw_line(center + Vector2(-radius, radius + 10), center + Vector2(radius, radius + 10), PALETTE.coin, 2.0, true)
+			draw_line(center + Vector2(-radius, checkpoint_radius + 10), center + Vector2(radius, checkpoint_radius + 10), PALETTE.coin, 2.0, true)

@@ -38,7 +38,7 @@ func test_eligibility_amount_and_locale_bind_without_auto_claim() -> void:
 		assert_true(popup.present(LoginStreak.evaluate(101, 100, 3, TABLE)))
 		assert_eq(popup.get_node("SafeArea/Bounds/Box/Scroll/Body/Content/RewardAmount").text, "+180")
 		assert_eq(popup.get_node("SafeArea/Bounds/Box/RewardTitle").text, "Günlük Ödül" if locale == "tr" else "Daily Reward")
-		assert_eq(popup.get_node("SafeArea/Bounds/Box/Footer/ClaimButton").text, "Bugün Al" if locale == "tr" else "Claim Today")
+		assert_eq(popup.get_node("SafeArea/Bounds/Box/Footer/ClaimButton").text, "Ödülü Al" if locale == "tr" else "Claim Today")
 		assert_eq(popup.get_node("SafeArea/Bounds/Box/Scroll/Body/Content/RewardBody").text, "Gün 4/10" if locale == "tr" else "Day 4/10")
 	assert_eq(calls[0], 0, "showing the manual popup never claims")
 	assert_false(popup.present(LoginStreak.evaluate(101, 101, 4, TABLE)))

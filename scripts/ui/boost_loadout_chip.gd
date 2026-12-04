@@ -11,12 +11,24 @@ const ICON_SIZE: float = 32.0
 const NAME_FONT_SIZE: int = 22
 const COUNT_FONT_SIZE: int = 22
 var boost_id: StringName
-var _marker: Label
+const MARKER_SIZE: float = 20.0
+const MARKER_POSITION: Vector2 = Vector2(8.0, 15.0)
+var _marker: Control
+var _content: HBoxContainer
+var _labels: VBoxContainer
+var _icon_column: VBoxContainer
+var _icon: Control
+var _name_label: Label
+var _count_label: Label
+var _name_key: StringName
+var _stacked: bool = false
+var _layout_pending: bool = false
 
 
 ## Builds a compact icon/name/count target; zero charges disable the whole chip.
 func configure(data: BoostData, count: int, armed: bool) -> void:
 	boost_id = data.id
+	_name_key = data.display_name_key
 	toggle_mode = true
 	armed = armed and count > 0
 	button_pressed = armed
@@ -31,6 +43,7 @@ func configure(data: BoostData, count: int, armed: bool) -> void:
 
 func _build_content(data: BoostData, count: int) -> void:
 	var content := HBoxContainer.new()
+	_content = content
 	content.name = "Content"
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = CONTENT_INSET
@@ -47,6 +60,7 @@ func _build_content(data: BoostData, count: int) -> void:
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(icon)
+	_icon = icon
 	var labels := VBoxContainer.new()
 	labels.name = "Labels"
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -54,26 +68,101 @@ func _build_content(data: BoostData, count: int) -> void:
 	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	labels.add_theme_constant_override("separation", 2)
 	content.add_child(labels)
+	_labels = labels
+	_build_labels(data, count)
+
+
+func _build_labels(data: BoostData, count: int) -> void:
 	var name_label: Label = _label(tr(data.display_name_key), NAME_FONT_SIZE)
 	name_label.name = "Name"
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	labels.add_child(name_label)
+	_labels.add_child(name_label)
+	_name_label = name_label
 	var count_label: Label = _label("×%d" % count, COUNT_FONT_SIZE)
 	count_label.name = "Count"
-	labels.add_child(count_label)
-	add_child(content)
+	_labels.add_child(count_label)
+	_count_label = count_label
+	add_child(_content)
 	_build_marker()
+	_icon_column = VBoxContainer.new()
+	_icon_column.name = "IconColumn"
+	_icon_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	_icon_column.add_theme_constant_override("separation", 0)
+	_icon_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_icon_column.visible = false
+	_content.add_child(_icon_column)
 
 
 func _build_marker() -> void:
-	_marker = _label("◆", 16)
+	# The hit-free marker box follows the painted diamond, not the font's line spacing.
+	_marker = Control.new()
 	_marker.name = "Selected"
-	_marker.offset_left = 8.0
-	_marker.offset_right = 28.0
-	_marker.offset_top = 8.0
-	_marker.offset_bottom = 28.0
-	_marker.add_theme_color_override("font_color", PALETTE.accent)
+	_marker.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marker.custom_minimum_size = Vector2.ONE * MARKER_SIZE
+	_marker.size = Vector2.ONE * MARKER_SIZE
+	_marker.position = MARKER_POSITION
+	_marker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var glyph: Label = _label("◆", 16)
+	glyph.add_theme_color_override("font_color", PALETTE.accent)
+	_marker.add_child(glyph)
 	add_child(_marker)
+	_marker.resized.connect(_center_marker_glyph)
+
+
+func _center_marker_glyph() -> void:
+	var glyph: Label = _marker.get_child(0)
+	glyph.size = glyph.get_combined_minimum_size().max(Vector2(MARKER_SIZE, 0.0))
+	glyph.position = (_marker.size - glyph.size) * 0.5
+
+
+func _ready() -> void:
+	resized.connect(_queue_layout)
+	_name_label.minimum_size_changed.connect(_queue_layout)
+	_name_label.resized.connect(_queue_layout)
+	_marker.visibility_changed.connect(_queue_layout)
+	_queue_layout()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_name_label.text = tr(_name_key)
+		_queue_layout()
+
+
+func _queue_layout() -> void:
+	if _layout_pending or not is_inside_tree():
+		return
+	_layout_pending = true
+	_reflow.call_deferred()
+
+
+func _reflow() -> void:
+	_layout_pending = false
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	var text_height: float = _name_label.get_combined_minimum_size().y
+	text_height += _count_label.get_combined_minimum_size().y + _labels.get_theme_constant("separation")
+	var overflow: bool = text_height > size.y - CONTENT_INSET
+	if overflow != _stacked:
+		_stacked = overflow
+		if overflow:
+			_icon_column.visible = true
+			_content.move_child(_icon_column, 0)
+			_marker.reparent(_icon_column, false)
+			_icon.reparent(_icon_column, false)
+			_count_label.reparent(_icon_column, false)
+		else:
+			_icon.reparent(_content, false)
+			_content.move_child(_icon, 0)
+			_count_label.reparent(_labels, false)
+			_marker.reparent(self, false)
+			_icon_column.visible = false
+			_marker.position = MARKER_POSITION
+			_marker.size = Vector2.ONE * MARKER_SIZE
+	if not _stacked:
+		_marker.position = Vector2(size.x - MARKER_POSITION.x - MARKER_SIZE if is_layout_rtl() else MARKER_POSITION.x, MARKER_POSITION.y)
+	_center_marker_glyph()
 
 
 func _label(value: String, font_size: int) -> Label:

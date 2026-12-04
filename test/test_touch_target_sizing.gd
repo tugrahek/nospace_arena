@@ -75,7 +75,8 @@ func _mount_screens() -> Array[Button]:
 		_screens[1]._settings_button, _screens[1]._restart_button, _screens[1]._menu_button])
 	targets.append_array([hud._next_button, hud._retry_button, hud._menu_button,
 		hud._result_content.get_node("RewardedBonusButton")])
-	targets.append_array([_screens[3]._back, _screens[3]._licenses, _screens[3]._privacy, _screens[3]._language_button])
+	targets.append_array([_screens[3]._back, _screens[3]._licenses, _screens[3]._privacy, _screens[3]._language_button,
+		_screens[3]._mute, _screens[3]._swipe, _screens[3]._tap, _screens[3]._dpad])
 	for index: int in [4, 5, 6]:
 		targets.append(_screens[index]._back)
 	targets.append_array(language._buttons)
@@ -104,12 +105,18 @@ func test_android_density_and_canvas_stretch_require_48_dp_on_both_axes() -> voi
 			print("TOUCH_BEFORE %s ui=%s dp=%s px=%s densityDpi=%s" % [button.name, button.size, before, profile.px, profile.dpi])
 			Sizing.attach(button, profile.dpi)
 		_screens[2]._fit_pause_touch_space(profile.dpi)
+		_screens[3]._fit_slider_touch_space(profile.dpi)
 		await wait_process_frames(12)
 		for button: Button in targets:
 			var guard: Sizing = button.get_node("TouchTargetSizing")
 			var dp: Vector2 = Sizing.size_in_dp(button.size, guard.pixels_per_unit(), profile.dpi)
 			assert_gte(dp.x, 48.0 - 0.01, "width dp " + String(button.name))
 			assert_gte(dp.y, 48.0 - 0.01, "height dp " + String(button.name))
+		for slider: HSlider in [_screens[3]._master, _screens[3]._sfx, _screens[3]._music]:
+			var transform: Transform2D = slider.get_viewport().get_screen_transform() * slider.get_global_transform_with_canvas()
+			var dp: Vector2 = Sizing.size_in_dp(slider.size, Vector2(transform.x.length(), transform.y.length()), profile.dpi)
+			assert_gte(dp.x, 48.0 - 0.01, "slider width dp")
+			assert_gte(dp.y, 48.0 - 0.01, "slider height dp")
 		_check_safe_and_separate_actions()
 		for screen: Node in _screens:
 			screen.free()
@@ -131,7 +138,8 @@ func _check_safe_and_separate_actions() -> void:
 		assert_true(hud._result_bounds.get_global_rect().encloses(button.get_global_rect()), "Results action accessible")
 	var settings: Control = _screens[3]
 	assert_true(settings._bounds.get_global_rect().encloses(settings._bottom.get_global_rect()), "legal footer safe")
-	assert_false(settings._center.get_global_rect().intersects(settings._bottom.get_global_rect()))
+	assert_false(settings._scroll.get_global_rect().intersects(settings._bottom.get_global_rect()))
+	assert_true(settings._bounds.get_global_rect().encloses(settings._scroll.get_global_rect()))
 
 func test_large_dp_display_and_desktop_keep_authored_sizes() -> void:
 	await _profile(Vector2i(960, 1280))

@@ -89,10 +89,10 @@ func test_objective_uses_existing_locale_template() -> void:
 	var strip := MissionProgressStrip.new()
 	TranslationServer.set_locale("tr")
 	strip.configure(_mission(12, 80))
-	assert_eq(strip.objective_text, "80% alan ele geçir")
+	assert_eq(strip.objective_text, "Alanın 80% kadarını ele geçir")
 	TranslationServer.set_locale("en")
 	strip.configure(_mission(12, 80))
-	assert_eq(strip.objective_text, "Capture 80%")
+	assert_eq(strip.objective_text, "Capture 80% of the arena")
 	strip.free()
 
 

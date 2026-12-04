@@ -1,6 +1,6 @@
 extends Control
 
-## Single-page, non-scrollable Settings with the original stacked composition. Backed by
+## Adaptive single-page Settings; only overflowing content scrolls above a fixed safe footer. Backed by
 ## AudioManager (which owns AudioSettings + SettingsStore). Live-applies while dragging and
 ## persists once on drag end (debounced). Mute is a single event -> applied + saved at once.
 
@@ -21,29 +21,33 @@ var embedded: bool = false
 var _legal_view: Control
 var _language_overlay: SettingsLanguageSelector
 
-@onready var _title: Label = $SafeArea/Bounds/Center/Title
+@onready var _title: Label = $SafeArea/Bounds/ContentScroll/Center/Title
 @onready var _bounds: Control = $SafeArea/Bounds
-@onready var _center: VBoxContainer = $SafeArea/Bounds/Center
+@onready var _scroll: ScrollContainer = $SafeArea/Bounds/ContentScroll
+var _layout_pending: bool = false
+var _slider_minimums: Dictionary[HSlider, Vector2] = {}
+var _touch_density_override: int = 0
+@onready var _center: VBoxContainer = $SafeArea/Bounds/ContentScroll/Center
 @onready var _bottom: VBoxContainer = $SafeArea/Bounds/Bottom
-@onready var _audio_label: Label = $SafeArea/Bounds/Center/Rows/AudioHeading
-@onready var _controls_label: Label = $SafeArea/Bounds/Center/ControlsRow/NameLabel
-@onready var _language_label: Label = $SafeArea/Bounds/Center/LanguageRow/NameLabel
-@onready var _master: HSlider = $SafeArea/Bounds/Center/Rows/MasterRow/Slider
-@onready var _sfx: HSlider = $SafeArea/Bounds/Center/Rows/SfxRow/Slider
-@onready var _music: HSlider = $SafeArea/Bounds/Center/Rows/MusicRow/Slider
-@onready var _master_label: Label = $SafeArea/Bounds/Center/Rows/MasterRow/Header/NameLabel
-@onready var _sfx_label: Label = $SafeArea/Bounds/Center/Rows/SfxRow/Header/NameLabel
-@onready var _music_label: Label = $SafeArea/Bounds/Center/Rows/MusicRow/Header/NameLabel
-@onready var _master_value: Label = $SafeArea/Bounds/Center/Rows/MasterRow/Header/ValueLabel
-@onready var _sfx_value: Label = $SafeArea/Bounds/Center/Rows/SfxRow/Header/ValueLabel
-@onready var _music_value: Label = $SafeArea/Bounds/Center/Rows/MusicRow/Header/ValueLabel
-@onready var _mute_label: Label = $SafeArea/Bounds/Center/Rows/MuteRow/Content/NameLabel
-@onready var _mute_state: Label = $SafeArea/Bounds/Center/Rows/MuteRow/Content/StateLabel
-@onready var _mute: Button = $SafeArea/Bounds/Center/Rows/MuteRow
-@onready var _swipe: Button = $SafeArea/Bounds/Center/ControlsRow/Segment/SwipeButton
-@onready var _tap: Button = $SafeArea/Bounds/Center/ControlsRow/Segment/TapButton
-@onready var _dpad: Button = $SafeArea/Bounds/Center/ControlsRow/Segment/DpadButton
-@onready var _language_button: Button = $SafeArea/Bounds/Center/LanguageRow/LanguageButton
+@onready var _audio_label: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/AudioHeading
+@onready var _controls_label: Label = $SafeArea/Bounds/ContentScroll/Center/ControlsRow/NameLabel
+@onready var _language_label: Label = $SafeArea/Bounds/ContentScroll/Center/LanguageRow/NameLabel
+@onready var _master: HSlider = $SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Slider
+@onready var _sfx: HSlider = $SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Slider
+@onready var _music: HSlider = $SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Slider
+@onready var _master_label: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Header/NameLabel
+@onready var _sfx_label: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Header/NameLabel
+@onready var _music_label: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Header/NameLabel
+@onready var _master_value: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Header/ValueLabel
+@onready var _sfx_value: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Header/ValueLabel
+@onready var _music_value: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Header/ValueLabel
+@onready var _mute_label: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow/Content/NameLabel
+@onready var _mute_state: Label = $SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow/Content/StateLabel
+@onready var _mute: Button = $SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow
+@onready var _swipe: Button = $SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment/SwipeButton
+@onready var _tap: Button = $SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment/TapButton
+@onready var _dpad: Button = $SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment/DpadButton
+@onready var _language_button: Button = $SafeArea/Bounds/ContentScroll/Center/LanguageRow/LanguageButton
 @onready var _copyright: Label = $SafeArea/Bounds/Bottom/LegalFooter/Copyright
 @onready var _licenses: Button = $SafeArea/Bounds/Bottom/LegalFooter/Actions/LicensesButton
 @onready var _privacy: Button = $SafeArea/Bounds/Bottom/LegalFooter/Actions/PrivacyButton
@@ -51,11 +55,13 @@ var _language_overlay: SettingsLanguageSelector
 
 
 func _ready() -> void:
-	_bottom.minimum_size_changed.connect(_refresh_layout)
-	_center.minimum_size_changed.connect(_refresh_layout)
+	for slider: HSlider in [_master, _sfx, _music]:
+		_slider_minimums[slider] = slider.custom_minimum_size
+	_bottom.minimum_size_changed.connect(_queue_layout)
+	_center.minimum_size_changed.connect(_queue_layout)
 	for button: Button in [_back, _licenses, _privacy, _language_button, _mute, _swipe, _tap, _dpad]:
 		preload("res://scripts/ui/touch_target_sizing.gd").attach(button)
-	_bounds.resized.connect(_refresh_layout)
+	_bounds.resized.connect(_queue_layout)
 	_refresh_layout()
 	_style_mute()
 	_style_flat_actions()
@@ -92,30 +98,53 @@ func _connect_privacy_options() -> void:
 	_on_privacy_options_changed(AdsService.is_privacy_options_required(), AdsService.is_privacy_options_busy())
 
 
-## Keep the legal footer accessible when Android hit minima require more than authored space.
+## Defer minimum-size propagation so locale, density and safe-area changes settle together.
+func _queue_layout() -> void:
+	if _layout_pending or not is_inside_tree(): return
+	_layout_pending = true
+	_refresh_layout.call_deferred()
+
+
+## Preserve the original centered composition when it fits; overflow scrolls above the footer.
 func _refresh_layout() -> void:
+	_layout_pending = false
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	_fit_slider_touch_space()
 	var width: float = minf(_bounds.size.x, MAX_CONTENT_WIDTH)
-	_center.offset_left = -width * 0.5
-	_center.offset_right = width * 0.5
+	_scroll.offset_left = -width * 0.5
+	_scroll.offset_right = width * 0.5
 	_bottom.offset_left = -width * 0.5
 	_bottom.offset_right = width * 0.5
-	var content_height: float = _center.get_combined_minimum_size().y
 	var footer_height: float = _bottom.get_combined_minimum_size().y
-	# Reuse a small part of outer whitespace between the existing sections, without scaling controls.
-	var current_spacing: int = _center.get_theme_constant("separation")
-	var base_height: float = content_height - current_spacing * SECTION_GAP_COUNT
-	var spare_height: float = maxf(0.0, _bounds.size.y - base_height - BASE_SECTION_SPACING * SECTION_GAP_COUNT - footer_height - FOOTER_GAP)
-	var extra_spacing: int = mini(MAX_EXTRA_SECTION_SPACING, floori(spare_height * SPARE_HEIGHT_USAGE / SECTION_GAP_COUNT))
-	var spacing: int = BASE_SECTION_SPACING + extra_spacing
-	if current_spacing != spacing:
-		_center.add_theme_constant_override("separation", spacing)
-	content_height = base_height + spacing * SECTION_GAP_COUNT
-	# Center the complete original composition, not two blocks separated by empty space.
-	var top: float = maxf(0.0, (_bounds.size.y - content_height - footer_height - FOOTER_GAP) * 0.5)
-	_center.offset_top = top
-	_center.offset_bottom = top + content_height
-	_bottom.offset_top = _center.offset_bottom + FOOTER_GAP
+	var content_height: float = _content_height(footer_height)
+	var available: float = maxf(0.0, _bounds.size.y - footer_height - FOOTER_GAP)
+	var shown: float = minf(content_height, available)
+	var top: float = maxf(0.0, (_bounds.size.y - shown - footer_height - FOOTER_GAP) * 0.5)
+	_scroll.offset_top = top
+	_scroll.offset_bottom = top + shown
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if content_height > available else ScrollContainer.SCROLL_MODE_DISABLED
+	if content_height <= available: _scroll.scroll_vertical = 0
+	_bottom.offset_top = _scroll.offset_bottom + FOOTER_GAP
 	_bottom.offset_bottom = _bottom.offset_top + footer_height
+
+
+## Keep slider hit areas at the same physical floor as buttons; explicit DPI is test-only.
+func _fit_slider_touch_space(density_dpi: int = 0) -> void:
+	if density_dpi > 0: _touch_density_override = density_dpi
+	var dpi: int = _touch_density_override if _touch_density_override > 0 else TouchTargetSizing.android_density_dpi()
+	if dpi <= 0: return
+	for slider: HSlider in _slider_minimums:
+		var minimum: Vector2 = _slider_minimums[slider].max(TouchTargetSizing.minimum_ui_size(slider, dpi))
+		if slider.custom_minimum_size != minimum: slider.custom_minimum_size = minimum
+
+
+func _content_height(footer_height: float) -> float:
+	var current_spacing: int = _center.get_theme_constant("separation")
+	var base_height: float = _center.get_combined_minimum_size().y - current_spacing * SECTION_GAP_COUNT
+	var spare: float = maxf(0.0, _bounds.size.y - base_height - BASE_SECTION_SPACING * SECTION_GAP_COUNT - footer_height - FOOTER_GAP)
+	var spacing: int = BASE_SECTION_SPACING + mini(MAX_EXTRA_SECTION_SPACING, floori(spare * SPARE_HEIGHT_USAGE / SECTION_GAP_COUNT))
+	if current_spacing != spacing: _center.add_theme_constant_override("separation", spacing)
+	return base_height + spacing * SECTION_GAP_COUNT
 
 
 func _connect_audio() -> void:
@@ -135,6 +164,8 @@ func _connect_audio() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_apply_texts()
+	if what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN] and is_node_ready():
+		_queue_layout()
 
 
 ## All panel texts from the ACTIVE locale — called on ready and again after a language switch
@@ -161,6 +192,7 @@ func _apply_texts() -> void:
 	_back.text = tr("SETTINGS_BACK")
 	_back.tooltip_text = tr("SETTINGS_BACK")
 	_back.accessibility_name = tr("SETTINGS_BACK")
+	_queue_layout()
 
 
 func _on_language(lang: String) -> void:

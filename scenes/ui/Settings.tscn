@@ -34,58 +34,66 @@ content_padding = Vector4i(24, 24, 24, 24)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Center" type="VBoxContainer" parent="SafeArea/Bounds"]
+[node name="ContentScroll" type="ScrollContainer" parent="SafeArea/Bounds"]
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -400.0
 offset_right = 400.0
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 0
+follow_focus = true
+
+[node name="Center" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="SafeArea/Bounds/Center"]
+[node name="Title" type="Label" parent="SafeArea/Bounds/ContentScroll/Center"]
 layout_mode = 2
 theme_type_variation = &"Title"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 32
 text = "Settings"
 
-[node name="Rows" type="VBoxContainer" parent="SafeArea/Bounds/Center"]
+[node name="Rows" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center"]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="AudioHeading" type="Label" parent="SafeArea/Bounds/Center/Rows"]
+[node name="AudioHeading" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 theme_override_font_sizes/font_size = 23
 text = "Audio"
 
-[node name="MasterRow" type="VBoxContainer" parent="SafeArea/Bounds/Center/Rows"]
+[node name="MasterRow" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 84)
 theme_override_constants/separation = 0
 
-[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/Center/Rows/MasterRow"]
+[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 30)
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MasterRow/Header"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 23
 text = "Master"
 
-[node name="Spacer" type="Control" parent="SafeArea/Bounds/Center/Rows/MasterRow/Header"]
+[node name="Spacer" type="Control" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MasterRow/Header"]
+[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 horizontal_alignment = 2
 theme_override_font_sizes/font_size = 22
 text = "100%"
 
-[node name="Slider" type="HSlider" parent="SafeArea/Bounds/Center/Rows/MasterRow"]
+[node name="Slider" type="HSlider" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MasterRow"]
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -94,34 +102,34 @@ step = 0.01
 value = 1.0
 script = ExtResource("3_slider")
 
-[node name="SfxRow" type="VBoxContainer" parent="SafeArea/Bounds/Center/Rows"]
+[node name="SfxRow" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 84)
 theme_override_constants/separation = 0
 
-[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/Center/Rows/SfxRow"]
+[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 30)
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/SfxRow/Header"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 23
 text = "Effects"
 
-[node name="Spacer" type="Control" parent="SafeArea/Bounds/Center/Rows/SfxRow/Header"]
+[node name="Spacer" type="Control" parent="SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/SfxRow/Header"]
+[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 horizontal_alignment = 2
 theme_override_font_sizes/font_size = 22
 text = "100%"
 
-[node name="Slider" type="HSlider" parent="SafeArea/Bounds/Center/Rows/SfxRow"]
+[node name="Slider" type="HSlider" parent="SafeArea/Bounds/ContentScroll/Center/Rows/SfxRow"]
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -130,34 +138,34 @@ step = 0.01
 value = 1.0
 script = ExtResource("3_slider")
 
-[node name="MusicRow" type="VBoxContainer" parent="SafeArea/Bounds/Center/Rows"]
+[node name="MusicRow" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 84)
 theme_override_constants/separation = 0
 
-[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/Center/Rows/MusicRow"]
+[node name="Header" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 30)
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MusicRow/Header"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 23
 text = "Music"
 
-[node name="Spacer" type="Control" parent="SafeArea/Bounds/Center/Rows/MusicRow/Header"]
+[node name="Spacer" type="Control" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MusicRow/Header"]
+[node name="ValueLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow/Header"]
 layout_mode = 2
 vertical_alignment = 1
 horizontal_alignment = 2
 theme_override_font_sizes/font_size = 22
 text = "100%"
 
-[node name="Slider" type="HSlider" parent="SafeArea/Bounds/Center/Rows/MusicRow"]
+[node name="Slider" type="HSlider" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MusicRow"]
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -166,31 +174,31 @@ step = 0.01
 value = 1.0
 script = ExtResource("3_slider")
 
-[node name="MuteRow" type="Button" parent="SafeArea/Bounds/Center/Rows"]
+[node name="MuteRow" type="Button" parent="SafeArea/Bounds/ContentScroll/Center/Rows"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 62)
 flat = true
 toggle_mode = true
 
-[node name="Content" type="HBoxContainer" parent="SafeArea/Bounds/Center/Rows/MuteRow"]
+[node name="Content" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow"]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MuteRow/Content"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow/Content"]
 layout_mode = 2
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 23
 mouse_filter = 2
 text = "Mute"
 
-[node name="Spacer" type="Control" parent="SafeArea/Bounds/Center/Rows/MuteRow/Content"]
+[node name="Spacer" type="Control" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow/Content"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="StateLabel" type="Label" parent="SafeArea/Bounds/Center/Rows/MuteRow/Content"]
+[node name="StateLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/Rows/MuteRow/Content"]
 custom_minimum_size = Vector2(92, 0)
 layout_mode = 2
 vertical_alignment = 1
@@ -199,22 +207,22 @@ theme_override_font_sizes/font_size = 22
 mouse_filter = 2
 text = "Off"
 
-[node name="ControlsRow" type="VBoxContainer" parent="SafeArea/Bounds/Center"]
+[node name="ControlsRow" type="VBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center"]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/ControlsRow"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/ControlsRow"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 theme_override_font_sizes/font_size = 23
 text = "Controls"
 
-[node name="Segment" type="HBoxContainer" parent="SafeArea/Bounds/Center/ControlsRow"]
+[node name="Segment" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center/ControlsRow"]
 custom_minimum_size = Vector2(0, 116)
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="SwipeButton" type="Button" parent="SafeArea/Bounds/Center/ControlsRow/Segment"]
+[node name="SwipeButton" type="Button" parent="SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment"]
 custom_minimum_size = Vector2(0, 116)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -223,7 +231,7 @@ button_group = SubResource("ctrl_group")
 text = "Swipe"
 script = ExtResource("4_option")
 
-[node name="TapButton" type="Button" parent="SafeArea/Bounds/Center/ControlsRow/Segment"]
+[node name="TapButton" type="Button" parent="SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment"]
 custom_minimum_size = Vector2(0, 116)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -233,7 +241,7 @@ text = "Tap"
 script = ExtResource("4_option")
 icon_kind = 1
 
-[node name="DpadButton" type="Button" parent="SafeArea/Bounds/Center/ControlsRow/Segment"]
+[node name="DpadButton" type="Button" parent="SafeArea/Bounds/ContentScroll/Center/ControlsRow/Segment"]
 custom_minimum_size = Vector2(0, 116)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -243,18 +251,18 @@ text = "D-Pad"
 script = ExtResource("4_option")
 icon_kind = 2
 
-[node name="LanguageRow" type="HBoxContainer" parent="SafeArea/Bounds/Center"]
+[node name="LanguageRow" type="HBoxContainer" parent="SafeArea/Bounds/ContentScroll/Center"]
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="NameLabel" type="Label" parent="SafeArea/Bounds/Center/LanguageRow"]
+[node name="NameLabel" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/LanguageRow"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 theme_override_font_sizes/font_size = 23
 text = "Language"
 vertical_alignment = 1
 
-[node name="LanguageButton" type="Button" parent="SafeArea/Bounds/Center/LanguageRow"]
+[node name="LanguageButton" type="Button" parent="SafeArea/Bounds/ContentScroll/Center/LanguageRow"]
 custom_minimum_size = Vector2(0, 96)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -262,7 +270,7 @@ alignment = 0
 theme_override_font_sizes/font_size = 25
 text = "English"
 
-[node name="Chevron" type="Label" parent="SafeArea/Bounds/Center/LanguageRow/LanguageButton"]
+[node name="Chevron" type="Label" parent="SafeArea/Bounds/ContentScroll/Center/LanguageRow/LanguageButton"]
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0

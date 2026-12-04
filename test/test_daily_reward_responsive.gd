@@ -7,6 +7,9 @@ const BODY: String = "SafeArea/Bounds/Box/Scroll/Body/Content"
 const SIZES: Array[Vector2i] = [Vector2i(720, 1280), Vector2i(720, 1440), Vector2i(720, 1560),
 	Vector2i(720, 1600), Vector2i(720, 1680), Vector2i(960, 1280)]
 
+var _window_state: Dictionary = {}
+var _root_popups: Array[Node] = []
+
 
 class SimulatedSafeArea:
 	extends SafeAreaMargin
@@ -22,13 +25,22 @@ class SimulatedSafeArea:
 
 
 func after_each() -> void:
+	for popup: Node in _root_popups:
+		if is_instance_valid(popup): popup.free()
+	_root_popups.clear()
+	if not _window_state.is_empty():
+		for key: String in _window_state: get_tree().root.set(key, _window_state[key])
+		_window_state.clear()
 	TranslationServer.set_locale("en")
 
 
-func _mount(dimensions: Vector2i, insets: Vector4i, day: int, available: bool) -> DailyRewardPopup:
-	var viewport := SubViewport.new()
-	viewport.size = dimensions
-	add_child_autofree(viewport)
+func _mount(dimensions: Vector2i, insets: Vector4i, day: int, available: bool, root_window: bool = false) -> DailyRewardPopup:
+	var viewport: Viewport = get_tree().root
+	if not root_window:
+		var subviewport := SubViewport.new()
+		subviewport.size = dimensions
+		add_child_autofree(subviewport)
+		viewport = subviewport
 	var menu: Control = MENU.instantiate()
 	var popup: DailyRewardPopup = menu.get_node("RewardPopup")
 	menu.remove_child(popup)
@@ -50,6 +62,7 @@ func _mount(dimensions: Vector2i, insets: Vector4i, day: int, available: bool) -
 	safe.name = "SafeArea"
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	viewport.add_child(popup)
+	if root_window: _root_popups.append(popup)
 	popup.present({"claimable": available, "new_streak": day}, true)
 	await wait_process_frames(7)
 	return popup
@@ -198,3 +211,50 @@ func test_animated_entrance_finishes_with_day_ten_target_and_highlight_fully_vis
 	var radius: float = popup._route.checkpoint_radius * popup._route.endpoint_scale
 	_inside(Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0),
 		popup._route_scroll.get_global_rect(), "day ten diamond after entry scale")
+
+
+func _check_disjoint_day_targets(popup: DailyRewardPopup) -> void:
+	for index: int in popup._route.checkpoints.size():
+		var target: Button = popup._route.checkpoints[index]
+		assert_eq(target.mouse_filter, Control.MOUSE_FILTER_STOP)
+		var owners: int = 0
+		for other: Button in popup._route.checkpoints:
+			if other.get_global_rect().has_point(target.get_global_rect().get_center()):
+				owners += 1
+		assert_eq(owners, 1, "each target center has exactly one input owner")
+		for other_index: int in range(index + 1, popup._route.checkpoints.size()):
+			assert_false(target.get_global_rect().intersects(popup._route.checkpoints[other_index].get_global_rect()),
+				"expanded day targets are disjoint")
+
+
+func test_physical_day_and_footer_targets_are_disjoint_and_reachable() -> void:
+	var window: Window = get_tree().root
+	_window_state = {"size":window.size,"content_scale_size":window.content_scale_size,
+		"content_scale_mode":window.content_scale_mode,"content_scale_aspect":window.content_scale_aspect}
+	window.content_scale_size = Vector2i(720,1280)
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	for profile: Vector3i in [Vector3i(720,1280,360), Vector3i(640,1280,320),
+			Vector3i(1080,2400,480), Vector3i(1440,2560,640), Vector3i(1080,2400,420),
+			Vector3i(720,960,360), Vector3i(960,1280,160)]:
+		window.size = Vector2i(profile.x,profile.y)
+		await wait_process_frames(5)
+		var popup: DailyRewardPopup = await _mount(Vector2i(window.get_visible_rect().size), Vector4i(24,96,24,48), 10, true, true)
+		popup._route._layout(profile.z)
+		for button: Button in [popup._claim, popup._close]: TouchTargetSizing.attach(button, profile.z)
+		await wait_process_frames(12)
+		_check_disjoint_day_targets(popup)
+		for button: Button in popup._route.checkpoints + [popup._claim, popup._close]:
+			var transform: Transform2D = button.get_viewport().get_screen_transform() * button.get_global_transform_with_canvas()
+			var dp: Vector2 = TouchTargetSizing.size_in_dp(button.size, Vector2(transform.x.length(),transform.y.length()), profile.z)
+			assert_gte(dp.x, 48.0 - 0.01)
+			assert_gte(dp.y, 48.0 - 0.01)
+		var footer: Control = popup._claim.get_parent()
+		var fixed: Rect2 = footer.get_global_rect()
+		popup._scroll.ensure_control_visible(popup._route.checkpoints[9])
+		await wait_process_frames(3)
+		assert_eq(footer.get_global_rect(), fixed, "content scrolling never moves the footer")
+		_inside(popup._route.checkpoints[9].get_global_rect(), popup._scroll.get_global_rect(), "last target reachable")
+		_inside(fixed, popup._bounds.get_global_rect(), "physical footer stays safe")
+		assert_gte(popup._bonus_icon.custom_minimum_size.x, 112.0)
+		popup.free()

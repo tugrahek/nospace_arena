@@ -5,6 +5,8 @@ const PAUSE_SCENE: PackedScene = preload("res://scenes/ui/PauseOverlay.tscn")
 const Mission = preload("res://scripts/meta/mission.gd")
 const MissionDef = preload("res://scripts/meta/mission_def.gd")
 
+var _window_state: Dictionary = {}
+
 
 func _mission(progress: int, goal: int) -> Mission:
 	var definition := MissionDef.new()
@@ -20,6 +22,9 @@ func _overlaps(first: Control, second: Control) -> bool:
 
 
 func after_each() -> void:
+	if not _window_state.is_empty():
+		for key: String in _window_state: get_tree().root.set(key, _window_state[key])
+		_window_state.clear()
 	TranslationServer.set_locale("en")
 
 
@@ -67,7 +72,7 @@ func test_populated_top_hud_and_pause_button_fit_portrait_sizes() -> void:
 			assert_true(mission_status.visible)
 			assert_eq(mission_count.text, "1/2")
 			assert_true(combo.visible)
-			assert_eq(combo.text, tr("HUD_COMBO") + " x4")
+			assert_eq(combo.text, tr("HUD_COMBO_VALUE") % 4)
 
 			var safe_rect: Rect2 = safe.get_global_rect()
 			var left: float = float(safe.get_theme_constant("margin_left"))
@@ -89,3 +94,41 @@ func test_populated_top_hud_and_pause_button_fit_portrait_sizes() -> void:
 					if first.is_visible_in_tree() and second.is_visible_in_tree():
 						assert_false(_overlaps(first, second),
 							"visible HUD groups do not overlap at %s: %s / %s" % [dimensions, first.name, second.name])
+
+
+func test_pause_reserve_follows_live_direction_viewport_and_density() -> void:
+	var window: Window = get_tree().root
+	_window_state = {"size":window.size,"content_scale_size":window.content_scale_size,
+		"content_scale_mode":window.content_scale_mode,"content_scale_aspect":window.content_scale_aspect}
+	window.content_scale_size = Vector2i(720,1280)
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	var hud: HUD = HUD_SCENE.instantiate()
+	var pause: CanvasLayer = PAUSE_SCENE.instantiate()
+	add_child_autofree(hud)
+	add_child_autofree(pause)
+	await wait_process_frames(4)
+	var safe: SafeAreaMargin = hud.get_node("TopSafeArea")
+	var info: Control = hud.get_node("TopSafeArea/InfoStack")
+	var button: Button = pause.get_node("PauseSafeArea/Bounds/PauseButton")
+	assert_eq(safe.content_padding, Vector4i(16,16,100,16), "authored LTR presentation unchanged")
+	for locale: String in ["ar", "de", "ar", "en"]:
+		TranslationServer.set_locale(locale)
+		for profile: Vector3i in [Vector3i(720,1280,360),Vector3i(1080,2400,480),Vector3i(720,960,360)]:
+			window.size = Vector2i(profile.x,profile.y)
+			await wait_process_frames(5)
+			TouchTargetSizing.attach(button, profile.z)
+			hud._fit_pause_touch_space(profile.z)
+			await wait_process_frames(8)
+			assert_false(_overlaps(info, button), "Pause stays separate after live direction/density change")
+			assert_true(window.get_visible_rect().encloses(button.get_global_rect()))
+			var transform: Transform2D = button.get_viewport().get_screen_transform() * button.get_global_transform_with_canvas()
+			var dp: Vector2 = TouchTargetSizing.size_in_dp(button.size, Vector2(transform.x.length(),transform.y.length()), profile.z)
+			assert_gte(dp.x, 48.0 - 0.01)
+			assert_gte(dp.y, 48.0 - 0.01)
+			if locale == "ar":
+				assert_eq(safe.content_padding.z, 16)
+				assert_gt(safe.content_padding.x, 16)
+			else:
+				assert_eq(safe.content_padding.x, 16)
+				assert_gt(safe.content_padding.z, 16)

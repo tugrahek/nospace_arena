@@ -58,6 +58,8 @@ func _ready() -> void:
 		claim_action = Economy.claim_login_reward_bundle
 	_claim.pressed.connect(_on_claim)
 	_close.pressed.connect(close)
+	TouchTargetSizing.attach(_claim)
+	TouchTargetSizing.attach(_close)
 	_route.day_selected.connect(preview_day)
 	_style_claim()
 	_claim.add_theme_color_override("font_disabled_color", PALETTE.accent)
@@ -90,9 +92,24 @@ func _refresh_layout() -> void:
 	var height: float = minf(_bounds.size.y * POPUP_HEIGHT_SHARE, MAX_POPUP_HEIGHT)
 	_box.offset_left = -width * 0.5
 	_box.offset_right = width * 0.5
+	var reserved: float = _reserved_body_height()
+	var footer: HBoxContainer = _claim.get_parent() as HBoxContainer
+	var chrome: float = _title.get_combined_minimum_size().y + footer.get_combined_minimum_size().y
+	chrome += 2.0 * _box.get_theme_constant("separation")
+	var required: float = ceilf(chrome + reserved + HERO_SIZES.x * RING_DIAMETER_SHARE + HERO_PADDING)
+	if required <= minf(_bounds.size.y, MAX_POPUP_HEIGHT):
+		height = maxf(height, required)
 	_box.offset_top = -height * 0.5
 	_box.offset_bottom = height * 0.5
 	var side: float = roundf(clampf(_scroll.size.y * HERO_HEIGHT_SHARE, HERO_SIZES.x, HERO_SIZES.y))
+	side = minf(side, maxf(HERO_SIZES.x, floorf((_scroll.size.y - reserved - HERO_PADDING) / RING_DIAMETER_SHARE)))
+	for icon: Control in [_coin, _bonus_icon, _gift_icon]:
+		icon.custom_minimum_size = Vector2.ONE * side
+	_hero.custom_minimum_size.y = ceilf(side * RING_DIAMETER_SHARE + HERO_PADDING)
+	_focus_route()
+
+
+func _reserved_body_height() -> float:
 	var content: VBoxContainer = _hero.get_parent() as VBoxContainer
 	var reserved: float = BODY_VERTICAL_PADDING
 	var visible_count: int = 0
@@ -101,12 +118,7 @@ func _refresh_layout() -> void:
 			visible_count += 1
 			if child != _hero:
 				reserved += child.get_combined_minimum_size().y
-	reserved += float(maxi(visible_count - 1, 0) * content.get_theme_constant("separation"))
-	side = minf(side, maxf(HERO_SIZES.x, floorf((_scroll.size.y - reserved - HERO_PADDING) / RING_DIAMETER_SHARE)))
-	for icon: Control in [_coin, _bonus_icon, _gift_icon]:
-		icon.custom_minimum_size = Vector2.ONE * side
-	_hero.custom_minimum_size.y = ceilf(side * RING_DIAMETER_SHARE + HERO_PADDING)
-	_focus_route()
+	return reserved + float(maxi(visible_count - 1, 0) * content.get_theme_constant("separation"))
 
 
 func _focus_route() -> void:

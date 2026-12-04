@@ -18,14 +18,37 @@ const TILE_VERTICAL_INSET: float = 32.0
 	$ModeGrid/FreeRow/Button/Content/Art, $ModeGrid/LevelRow/Button/Content/Art,
 	$ModeGrid/CampaignRow/Button/Content/Art]
 var _pending: bool = false
+var _density_override: int = 0
+@onready var _boost_strip: VBoxContainer = $BoostStrip
 
 
 func _ready() -> void:
 	_bounds.resized.connect(_queue_layout)
 	minimum_size_changed.connect(_queue_layout)
+	_boost_strip.child_entered_tree.connect(_on_boost_added)
 	for art: Control in _artworks:
 		art.get_parent().minimum_size_changed.connect(_queue_layout)
 	_queue_layout()
+
+
+func _on_boost_added(_child: Node) -> void:
+	_queue_layout()
+
+
+## Keep authored minima where sufficient; guards measure the complete native display transform.
+func _fit_touch_targets(density_dpi: int = 0) -> void:
+	if density_dpi > 0:
+		_density_override = density_dpi
+	TouchTargetSizing.attach($BackButton, _density_override)
+	for art: Control in _artworks:
+		TouchTargetSizing.attach(art.get_parent().get_parent() as Button, _density_override)
+	var rail: HBoxContainer = _boost_strip.get_node_or_null("Boosts") as HBoxContainer
+	if rail == null:
+		return
+	if not rail.child_entered_tree.is_connected(_on_boost_added):
+		rail.child_entered_tree.connect(_on_boost_added)
+	for chip: Button in rail.get_children():
+		TouchTargetSizing.attach(chip, _density_override)
 
 
 func _queue_layout() -> void:
@@ -39,6 +62,7 @@ func _refresh_layout() -> void:
 	_pending = false
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
+	_fit_touch_targets()
 	var width: float = minf(_bounds.size.x, maximum_content_width)
 	offset_left = -width * 0.5
 	offset_right = width * 0.5
@@ -46,12 +70,13 @@ func _refresh_layout() -> void:
 	_title.add_theme_font_size_override("font_size", roundi(lerpf(title_font_sizes.x, title_font_sizes.y, room)))
 	add_theme_constant_override("separation", roundi(lerpf(section_separations.x, section_separations.y, room)))
 	# Fit artwork by width as well as height; preserve its aspect on narrow inset screens.
-	var art_width: float = minf(roundf(lerpf(art_widths.x, art_widths.y, room)), width * 0.5 - TILE_WIDTH_INSET)
+	var art_width: float = maxf(art_widths.x, minf(roundf(lerpf(art_widths.x, art_widths.y, room)), width * 0.5 - TILE_WIDTH_INSET))
 	var row_height: float = 0.0
 	for art: Control in _artworks:
 		art.custom_minimum_size = Vector2(art_width, art_width * ART_HEIGHT_RATIO)
 		var content: VBoxContainer = art.get_parent() as VBoxContainer
 		row_height = maxf(row_height, content.get_combined_minimum_size().y + TILE_VERTICAL_INSET)
+	# The compact height is a target; measured localized minima may require a taller grid.
 	_grid.custom_minimum_size.y = maxf(roundf(lerpf(grid_heights.x, grid_heights.y, room)), ceilf(row_height * 2.0))
 	# Keep the compact group slightly above center instead of accumulating blank space above it.
 	offset_top = roundf(maxf(0.0, _bounds.size.y - get_combined_minimum_size().y) * spare_height_top_share)

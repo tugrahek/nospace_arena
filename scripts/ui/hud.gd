@@ -43,6 +43,8 @@ var _daily_active: bool = false
 var _daily_seed: int = 0
 var _best_score: int = -1
 var _currency_balance: int = 0
+var _pause_density_override: int = 0
+@onready var _pause_authored_padding: Vector4i = $TopSafeArea.content_padding
 
 @onready var _hearts: HeartsHud = $TopSafeArea/InfoStack/TopBar/Hearts
 @onready var _stage_banner: Label = $StageBanner
@@ -105,6 +107,9 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_refresh_localized_text()
+		_fit_pause_touch_space.call_deferred()
+	if what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN] and is_node_ready():
+		_fit_pause_touch_space.call_deferred()
 
 
 func _refresh_localized_text() -> void:
@@ -117,12 +122,18 @@ func _refresh_localized_text() -> void:
 
 ## Reserve the enlarged Pause hit area without changing the arena or camera.
 func _fit_pause_touch_space(density_dpi: int = 0) -> void:
-	var dpi: int = density_dpi if density_dpi > 0 else TouchTargets.android_density_dpi()
-	if dpi <= 0:
-		return
+	if density_dpi > 0:
+		_pause_density_override = density_dpi
+	var dpi: int = _pause_density_override if _pause_density_override > 0 else TouchTargets.android_density_dpi()
 	var safe: SafeAreaMargin = $TopSafeArea
-	var padding: Vector4i = safe.content_padding
-	padding.z = ceili(maxf(PAUSE_RESERVE, TouchTargets.minimum_ui_size(safe, dpi).x + PAUSE_EDGE_AND_GAP))
+	var reserve: int = ceili(PAUSE_RESERVE)
+	if dpi > 0:
+		reserve = ceili(maxf(PAUSE_RESERVE, TouchTargets.minimum_ui_size(safe, dpi).x + PAUSE_EDGE_AND_GAP))
+	var padding: Vector4i = _pause_authored_padding
+	if safe.is_layout_rtl():
+		padding = Vector4i(reserve, padding.y, padding.x, padding.w)
+	else:
+		padding.z = reserve
 	safe.content_padding = padding
 
 

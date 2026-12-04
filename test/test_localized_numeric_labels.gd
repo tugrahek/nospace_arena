@@ -38,7 +38,7 @@ func test_hud_menu_and_store_numeric_labels_use_locale_templates() -> void:
 	var best: Label = hud.get_node("TopSafeArea/InfoStack/MetaRow/BestLabel")
 	var hud_currency: Label = hud.get_node("CoinSafeArea/Bounds/CurrencyLabel")
 	var menu_currency: Label = menu.get_node("SafeArea/Bounds/Frame/Header/CoinsPanel/Content/Coins")
-	var store_currency: Label = store.get_node("SafeArea/Bounds/Frame/Header/Coins")
+	var store_currency: Label = store.get_node("SafeArea/Bounds/Frame/PaidPanel/Wallets/Earned/Balance")
 	for locale: String in LocaleUtil.SUPPORTED:
 		TranslationServer.set_locale(locale)
 		store.call("_refresh")
@@ -49,4 +49,4 @@ func test_hud_menu_and_store_numeric_labels_use_locale_templates() -> void:
 		assert_eq(best.text, tr("HUD_BEST_VALUE") % 987654)
 		assert_eq(hud_currency.text, tr("HUD_CURRENCY_VALUE") % 2468)
 		assert_eq(menu_currency.text, tr("HUD_CURRENCY_VALUE") % 2468)
-		assert_eq(store_currency.text, tr("HUD_CURRENCY_VALUE") % 2468)
+		assert_eq(store_currency.text, tr("STORE_EARNED_VALUE") % 2468)
