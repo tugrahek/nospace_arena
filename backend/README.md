@@ -546,3 +546,14 @@ Official references: [Admin ID tokens](https://firebase.google.com/docs/auth/adm
 [consume API](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products/consume),
 [pending/acknowledgement rules](https://developer.android.com/google/play/billing/integrate),
 [license-test timing](https://developer.android.com/google/play/billing/test).
+
+## Standalone container transport (disabled, local-only)
+
+A standalone Node HTTP entry now targets Cloud Run containers;
+see [transport boundaries and acceptance gates](../docs/standalone-http-transport.md).
+It reuses existing strictJson/createApi contracts, caps raw streamed bytes and checks
+raw duplicate/framing headers before dispatch. The shipped entry has no production
+adapters and returns503; the legacy Functions entry stays unchanged and closed.
+Local raw-wire evidence does not resolve managed-ingress transport acceptance.
+Do not activate real purchases or treat the prepared, unbuilt Dockerfile as a
+deployed/verified container. All existing financial and production blockers remain.
