@@ -268,3 +268,77 @@ Latest confirmed flow:2048 capture32739.5807ms (snapshot age32648ms),whole38940.
 12635 reads,1546 writes,136 documents,17384991 charged bytes,151582952 sampled completion heap.
 129 capture2590.2435ms (age2515ms),whole3386.3412ms,1083 reads,158 writes,14 documents,1058440 bytes.
 Confirmation adds exactly one fenced metadata transaction; all original caps and production gates remain.
+
+## Shadow FIFO segments (non-authoritative experiment)
+
+The emulator-only segment mirror uses a separate `shadowSegments` namespace, never V1 wallet,
+lot, ledger, receipt or entitlement writes. It exposes no endpoint/scheduler/provider integration.
+Every result retains `authority:none`, `trustedRoot:false`, `freshness:unclaimed`. No financial
+cancellation, rollback, automatic retry or reconciliation contract changes. SDK commit failure
+can remain ambiguous: explicit replay of the same request resolves its original shadow receipt.
+
+The accepted full historical auditor first validates a coherent read-only transaction snapshot.
+The exact same captured lots, checkpoint and readTime reconstruct both accepted funding trees;
+an optional candidate must match every node, not merely its Merkle root. Only a process-local
+opaque capability carries that detached immutable verified generation. This proves consistency
+with supplied evidence, not authenticity, live freshness or protection from coherent privileged
+rewrites. SDK cancellation, clock/capture latency and snapshot retention remain limitations.
+
+The active tree represents available coins as one ordered prefix space. A debit consumes exactly
+`[cursor,cursor+price)`, decomposed into maximal complete subtrees and boundary source fragments.
+Ordering retains seconds, nanoseconds and ordinal purchase IDs; source identities and exhausted
+sources survive in the all-source tree. Proofs bind root/generation, version, start/end and exact
+canonical decomposition. Verification uses the previously complete generation, not proof hashes
+alone. Receipt proof digests can be reconstructed from immutable evidence; no >32-lot V1 receipt
+is fabricated. Initialization is O(N) time/memory and full historical reads, separate from the
+bounded transaction. This is not a constant-cost financial audit or a production capacity claim.
+
+A scope's first committed generation is permanent in this foundation. Every different generation
+is rejected for new allocations, even an apparently equivalent refresh: no cursor reset, automatic
+handover or credit synchronization. Request IDs are keyed by scope, without generation in the key.
+Same-ID/same-body replay returns the original receipt before a candidate-generation check;
+changed bodies conflict. A stale proof cannot spend a different cursor/version. Catalog evidence
+is immutable per scope; receipts retain its full four-entry contents and digest/price binding.
+Historical V1 entitlements seed the shadow ownership set and cannot be granted again.
+
+The SDK transaction atomically writes exactly four documents: state/debit/receipt/grant. Creation
+preconditions and the common state version fence concurrent writers; maxAttempts=1 means contention
+may reject either caller. No waiting queue or automatic retry exists. Before a new allocation,
+all earlier shadow receipts/debits/grants and their complete chain/proofs are checked. With at most
+four distinct eligible items, at most three earlier triples exist: 2+3*3=11 reads, below the approved
+12-read ceiling. Replay uses four reads and zero writes. Refund inspection is a separate read-only
+snapshot: pinned generation/version/count/end chain, contiguous sequences and intervals, complete
+receipt/debit/grant mirrors, exact catalog prices and reconstructed proof digests. Missing, duplicated,
+reordered, stale or early-terminal pages return no partial matches. Known exhausted baseline sources
+return no new shadow matches; original historical refund allocation links remain V1 evidence.
+
+Hard local budgets: 2048 sources; 128 canonical descriptors; five unique opened nodes (two boundary
+paths, height <=2); proof 192KiB; each encoded document 32KiB; request 1MiB; transaction <=12 reads/
+4 writes. Trace page <=32, <=128 receipts, <=1MiB encoded output, although the real four-item catalog
+permits at most four positive shadow receipts. Overflow rejects the entire operation before staging
+writes; never skip old lots, split a debit/grant or silently raise a cap. Read-only SDK calls may
+outlive a logical timeout; logical bounds are not SDK billing/wire retry bounds. O(N) initialization
+uses the auditor's existing 20000-document/32MiB/45s limits. Failed initialization creates no shadow
+state; there is no durable capture/resume claim or cumulative migration accounting in this allocator.
+After process restart, the same complete historical evidence must be verified again; unavailable
+or expired evidence fails closed, never silently selects a newer generation. Migration confirmation,
+trusted writer fencing, safe generation handover, production authority and cutover remain OPEN.
+
+Independent tests use a flat BigInt oracle, reachable catalog-credit histories and no more than four
+distinct entitlements. V1 comparisons occur only inside its valid <=32-lot allocation boundary.
+Larger pure allocation intervals model proposed shadow prices, not impossible persisted V1 grants.
+Emulator tests cover >32-lot debit, contention, replay, crash-response recovery, poisoned create
+preconditions, historical entitlement protection, missing mirrors and generation rejection. Resource
+measurements are local observations, not production SLOs or isolated peak-memory measurements.
+
+Proof intent additionally binds the full request and catalog digest to its scope; a pure interval
+proof is not a shadow purchase proof. Equal prices cannot permit request/catalog substitution.
+Final local measurements: the2048-source two-partial-boundary proof uses5 opened nodes,126
+descriptors and96080 canonical bytes. The fourth distinct grant uses11 document reads/4 writes;
+receipt1641 canonical bytes/state755 bytes. The2048 accepted audit observes10244 document reads,
+403 query calls/130 point calls,3772624 canonical bytes and16416.1338ms; process heap samples peak
+at163663176 bytes. Fixture seeding plus full initialization takes20366.7198ms; allocation/proof,
+source lookup and complete reverse trace together445.2739ms. The129 audit observes649 reads,
+31 queries/11 point calls,237662 bytes and774.0764ms. These are logical counters, not billing or
+wire attempts; read-only SDK behavior can differ. Capture/migration deadline eligibility is not
+conferred by this experimental process-local capability and no durable generation is published.
