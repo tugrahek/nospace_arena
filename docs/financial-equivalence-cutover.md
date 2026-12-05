@@ -1,0 +1,168 @@
+# Financial equivalence and cutover contract
+
+Status: contract only. V1 remains authoritative. V2 equivalence is UNPROVEN and cutover is BLOCKED.
+Baseline: `d9552c9c9e5f82feeec605cab3ef1e974b845a3d`.
+This document and `financial_transition_contracts.ts` confer no financial or production authority.
+Passing these contract tests or approving this document does not approve V2 integration or activation.
+
+## Evidence, assumptions and equivalence
+
+An accepted source review or test demonstrates only its stated implementation, inputs, environment
+and fingerprints. It is not a proof for arbitrary histories, production deployment or future writers.
+The accepted auditor/index/allocator are read-only or emulator-only shadow foundations, with
+`authority:none`, `trustedRoot:false`, `freshness:unclaimed`. Keep these claims unchanged.
+
+Equivalence requires preservation of every existing financial guarantee and failure outcome, at
+the same authorization point and against the same threats. Replacing synchronous detection with
+eventual detection, excluding a previously detected corruption class, dropping original identities,
+or trusting a previously untrusted cache is not equivalence. A separately approved new assumption
+must be named as a changed security contract; approval alone does not establish equivalence.
+
+The executable module is a descriptive inventory and bounded, data-only dossier parser. Its only
+assessment is V1 authoritative / V2 equivalence unproven / cutover ineligible. A dossier hash is
+an unverified artifact reference. All declarations, including a complete set of `claim-only`
+references, remain unresolved. No boolean, status string, scope, reviewed-looking hash or production
+environment can upgrade authority. There is no SDK, filesystem, network, signing, financial writer,
+provider integration, trusted-root verifier or cutover executor in this slice.
+
+## Guarantee and threat matrix
+
+| Guarantee | V1 at this baseline | Accepted shadow observation | Missing equivalence evidence |
+| --- | --- | --- | --- |
+| Conservation | Safe integer arithmetic, original=available+allocated, complete bounded ledger/balance checks | Full cold audit and fixed-generation prefix allocation | Integrated atomic credit/debit/index transitions and source-wise conservation across roots |
+| Historical FIFO/provenance | Then-existing source pool; full seconds/nanoseconds/ordinal purchaseId order | Complete same-snapshot index, source identity and canonical interval proofs | Dynamic insertion, handover and compaction without rewriting prior spends |
+| Atomicity | Original credit documents and spend wallet/lots/allocation/debit/receipt/entitlement/state share a transaction | Separate emulator state/debit/receipt/grant transaction | Financial and index atomicity, live eligibility and external-anchor ambiguity protocol |
+| Idempotency/outcomes | Purchase identity; request-body conflict; purchased/already-owned/insufficient-balance/catalog-changed; original outcome/current projection separation | Scope-wide positive receipt replay despite rejected generation transitions | All outcomes, identities and current projections across migration/recovery |
+| Historical corruption | New-spend audit checks the complete bounded source/allocation/ledger set, referenced receipts/catalogs and eligibility at its transaction snapshot | Complete supplied cold snapshot or immutable verified generation | Equivalent detection of unread raw evidence deleted/altered after checkpoint |
+| Root trust/rollback | No external cryptographic root or coherent-store rollback guarantee | Integrity hashes and non-authoritative roots | Trusted bootstrap, independently authenticated current monotonic anchor, key lifecycle |
+| Eligibility | New-spend validation checks wallet/source/outbox/review/tombstone/refund/catalog evidence | Migration fencing does not fence financial writers | Every eligibility-changing writer and bypass path fenced atomically |
+| Receipts/refunds | Version1 <=32-source funding representation and original purchase/allocation/debit/right links; unsupported refund/review blocks | Separate segment format and complete within-generation reverse trace | Explicit versioned reader compatibility and cross-generation trace completeness; no reversal executor |
+| Recovery/scalability | Bounded explicit migration; overflow rejects | Timely confirmed shadow capture, bounded proofs, O(N) initialization | Safe activation/recovery and usable wallets beyond shadow bounds without weaker integrity |
+
+Threat boundaries:
+
+- Untrusted clients are constrained by existing authenticated backend access; there are no direct
+  client financial writes. Server/Admin SDK access bypasses Firestore Security Rules, so rules alone
+  cannot enforce writer exclusivity. IAM, credentials, operators, old binaries and restore tools matter.
+- V1 detects inconsistent records in the set actually audited for a new spend, within its limits.
+  This is not universal tamper resistance for every operation: receipt replay and credit have their
+  existing narrower checks. Preserve each operation's actual semantics rather than inventing V1 claims.
+- If an old raw record changes while the root and observed paths stay identical, an algorithm that
+  reads only those paths cannot distinguish the two states. Hash equality, a signed old checkpoint,
+  periodic audit or a monotonic root counter alone cannot close that synchronous detection gap.
+- V1's cross-checks do not authenticate a fully coherent privileged rewrite or coherent database
+  rollback. A writer plus all trusted witnesses/keys being compromised is not solved by signatures.
+  Separate data-writer, root-verifier, witness, signer and operator trust domains must be specified.
+- Immutable-evidence storage and enforced writer isolation could support a new trust model, but
+  neither is supplied or proven here. Unread-history integrity/availability remains a cutover blocker.
+
+## Trusted root and monotonic anchor requirements
+
+Bootstrap must derive from one complete audited snapshot, never balances or Merkle membership alone.
+Bind schema, project/environment/owner, root and parent, monotonically increasing sequence/epoch,
+wallet/entitlement/eligibility versions, source/ledger/receipt counts, evidence/refund digests,
+catalog identities and ordering rules. Every original and exhausted source must remain accounted for.
+
+The trusted origin, independent verification policy and current anchor must resist rollback and
+equivocation. An authenticated old root is not necessarily the current root. Signing/encryption key
+ownership, rotation, revocation, loss and compromise require explicit policies and recovery evidence.
+Storing a digest, signature and counter beside mutable evidence does not establish these properties.
+
+Firestore cannot atomically commit with an external signer/witness/provider. No such calls belong
+inside a retryable financial transaction. If confirmation follows a committed transition, uncertain,
+missing, stale or conflicting confirmation must block subsequent authorization. This is a protocol
+obligation, not an implemented two-phase commit or a claim that the first commit was rolled back.
+Preserve dispatch ambiguity and receipt reconciliation; no automatic financial retry or cancellation.
+
+## Mandatory fencing and atomic transition invariants
+
+All eligibility-changing writers must check applicable wallet scope and global policy control,
+mode, epoch and expected version in the same transaction as their changes. Publication uses parent/
+version CAS; old epochs, stale publishers and competing active roots reject. Lease expiry and SDK
+acknowledgement uncertainty must fail closed without depending on successful quarantine/cleanup.
+
+Required writer closure includes:
+
+- `credit.ts`: original credit, purchase identity/replay, source creation and wallet/ledger/outbox/index.
+- `paid_unlock_service.ts`: positive and zero-debit outcomes, receipt replay/current projections.
+- `consumption_outbox.ts`, `consumption_integrity.ts`, `consumption_worker.ts`: every claim/review/finish
+  branch, including malformed records and exhausted budgets; preserve worker8+3. A fence cannot
+  cancel a provider call already dispatched; revalidate before dispatch and before durable settlement.
+- `funding_migration.ts`: legacy source/audit migration and old deployed implementations.
+- `account_binding.ts`, `token_store.ts`: identity/intent/token changes that affect validation/eligibility.
+- Future catalog publication, refund/debt/revocation/tombstone, deletion, repair, import/restore and
+  key-rotation writers. They are not implemented/authorized here and must be registered before use.
+
+Query-only modules and rate-limit counters are not financial writers. Any future path changing
+financial eligibility must join this inventory. Direct privileged writes that bypass the fence
+remain an unresolved boundary; a boolean claiming complete writer coverage cannot authorize cutover.
+
+One financial transaction must bind all relevant source/index/wallet/ledger/receipt/grant changes
+and versions. No partial financial/index dual write, asynchronous correctness repair or aggregate
+balance-derived reconstruction is acceptable. Check exact source-wise and total conservation, safe
+integers and historical FIFO against the pool eligible at that debit. Later credits cannot rewrite
+historical funding. Compaction cannot synthesize merged purchase identity or discard refund links.
+
+Generation transitions must carry existing allocated amounts and preserve every source identity;
+no reset/rebase can reopen consumed capacity. Request and purchase identities are scope-wide,
+not generation-local. Same request/body returns the original outcome; changed bodies conflict.
+
+## Migration, activation and recovery eligibility
+
+Migration remains shadow until independently accepted equivalence exists. Require complete,
+version-consistent pagination and resumable/idempotent fenced capture/build. Preserve durable
+timely-capture confirmation, cumulative read-byte reservations and uncertain-consumption accounting.
+Conflicts, overflow, expiry and missing evidence quarantine or reject; never silently select a new
+snapshot, delete conflicting history, or infer missing sources from a balance.
+
+Future activation additionally requires exclusive effective writers, compatible readers, a current
+verified anchor, complete same-state source/receipt reconciliation and one fenced atomic control-pointer
+change. A freeze/drain protocol must cover in-flight workers and commits; clock expiry alone is
+insufficient. Separate production approval and all existing release gates remain mandatory.
+
+Retain previous verified generations and original financial evidence. Missing keys/anchors/evidence,
+uncertain commits, rollback/restore or failed quarantine must never create an eligible generation.
+After any V2 financial mutation, automatic fallback to the old V1 projection is unsafe: it could
+reopen consumed balance or lose receipts. Freeze and reconcile; returning to V1 requires a separately
+verified complete compatible projection and approval. No automatic rollback or retry is assumed.
+
+## Receipt compatibility and refund traceability
+
+Keep all existing outcome, debit, catalog, identity, version, historical receipt and current-state
+projection contracts. An unmodified V1 <=32-source receipt cannot encode a >32-source segment spend.
+New storage/protocol versions and every reader/client/replay/reconciliation adapter require approval
+and equivalence tests. Never truncate funding, fabricate a valid-looking V1 receipt or prune zero-debit
+receipts and request identities to achieve bounded storage.
+
+Refund inspection must recover purchaseId-to-all-generations/receipts/debits/grants/amounts with
+complete, version-bound pagination, counts and terminal commitments; per-generation membership
+alone is insufficient. Current eligibility invalidation must be atomic with refund/review evidence.
+The accepted auditor rejects unsupported refund/compensation/debt histories; this slice introduces
+no reversal/regrant executor and must not claim compatibility with unimplemented business behavior.
+
+## Resource and acceptance gates
+
+V1 retains128-lot/128-allocation/256-ledger/32-lot-spend limits. Shadow2048-source,192KiB proof,
+five opened nodes/128 descriptors and measured11 reads/4 writes do not establish integrated budgets
+or lifetime scalability. O(N) restart/cold audit and45s capture remain practical shadow limitations.
+
+Before any future authority change, independently measure worst-case source fragmentation, tree
+growth, proof/document/index/request sizes, transaction reads/writes/lock time and contention,
+including boundary+1, crashes, retries, restores and resumed cumulative work. Enforce finite budgets
+before mutation; excess fails atomically, with no skipped oldest sources or split debit/grant.
+Lifetime scalability needs incremental work plus complete paged cold validation and durable evidence
+availability beyond current shadow bounds. No claim of unlimited throughput, history or numeric range.
+
+Required acceptance includes independent oracle equivalence, all business outcomes, adversarial
+historical/live corruption, incomplete pages, old writers/epochs, concurrent credit/spend/review,
+lost responses, key/anchor failures, restore/rollback and post-V2 fallback rejection. Freeze final
+source/dependency/runtime evidence and obtain a separate security review. Artifact hashes or test
+counts alone do not discharge any obligation. This slice deliberately has no activation success path.
+
+Separate approvals remain necessary for the trust/threat model, anchor infrastructure/dependencies,
+writer integration, storage/API versions, budgets, freeze/recovery policy and production activation.
+V1 stays authoritative, production gates stay disabled and all unresolved acceptance blockers remain open.
+
+References: [accepted shadow design](financial-audit-v2.md),
+[server SDK/IAM boundary](https://firebase.google.com/docs/firestore/security/rules-conditions),
+[transaction isolation](https://firebase.google.com/docs/firestore/transaction-data-contention).
