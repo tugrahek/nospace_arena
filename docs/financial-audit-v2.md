@@ -342,3 +342,113 @@ source lookup and complete reverse trace together445.2739ms. The129 audit observ
 31 queries/11 point calls,237662 bytes and774.0764ms. These are logical counters, not billing or
 wire attempts; read-only SDK behavior can differ. Capture/migration deadline eligibility is not
 conferred by this experimental process-local capability and no durable generation is published.
+
+## Persistent shadow V2 transition model
+
+This emulator-only model starts at an explicitly empty synthetic origin. V1 remains authoritative;
+`authority:none`, `trustedRoot:false`, `cutoverEligible:false` are invariant. It does not import V1
+balances, migrate a financial wallet, publish catalogs, verify Play purchases, or expose an endpoint.
+Synthetic credit values and stress debits are model inputs, not new products/prices or extra grants.
+
+Content-addressed B+ nodes have at most32 entries and height5. A consumed reference sets remaining
+capacity to zero while retaining the original node hash, source identities and original amounts.
+Partial spending copies the oldest-available boundary path. Late insertion materializes inherited
+consumption before copying/splitting; previously consumed capacity cannot reopen. Allocated amounts
+are exactly original minus remaining at each source, including inherited consumption. Old roots retain
+their original interpretation. Global synthetic purchase identity registration prevents a purchase ID
+from being reintroduced with a different timestamp, owner or generation.
+
+Every immutable root binds scope, epoch, sequence, wallet/entitlement versions, receipt count, full
+catalog and receipt chain. Handover advances epoch without resetting sources, versions, ownership or
+request identities. Deterministic planning retains all four outcomes and zero-debit receipts. Scope-wide
+request replay returns the immutable original outcome and separately validated current projection;
+changed command content conflicts. V2 format2 is deliberately not a V1 funding-array receipt.
+
+One guarded localhost demo Firestore transaction commits head, immutable root, nodes, wallet mirror,
+event/receipt, financial ledger and applicable grant/global purchase registration. All reads and full
+budget checks precede SDK writes. Callbacks have no external effects, randomness, provider calls,
+service-state mutation or wall-clock business decisions. `maxAttempts:1`; contention may reject all
+callers. Lost responses require explicit read-only lookup; no automatic financial retry, cancellation,
+repair, old-root fallback or V1 fallback exists. Create preconditions and caller observation CAS reject
+partial restore/stale writers. The observation is not an independently authenticated monotonic anchor.
+
+Refund inspection reads every event from root0 to a pinned current head across epochs. Each page
+checks current head equality, contiguous versions, original receipt/event/root/ledger/grant mirrors,
+global purchase registration, deterministic transition/FIFO, source deltas and terminal head/chain.
+No partial result escapes. Page size<=4; changed heads restart only by explicit caller action. Total
+work is O(T log N), not constant; source lookup and warm updates are O(log N). Tree construction and
+independent full cold decoding are O(N). Original roots and evidence are never compacted or deleted.
+No refund, debt, revocation or regrant executor is supplied.
+
+Hard model limits:1,000,000 sources and transitions;96 logical document reads/48 writes per transaction;
+16KiB canonical document;256KiB opened-node proof/320 descriptors;1MiB combined canonical read/write
+payload plus written path bytes. These include missing/duplicate logical reads and node create checks.
+They are conservative application counters, not Firestore wire/index/billing measurements. Peak RSS
+for the synthetic million-source test must be<=2GiB. Overflow fails atomically; no oldest-source skips,
+split financial commit, pruning or silently raised budgets. Cold model scale is not durable million-
+source emulator seeding, authenticated migration, production throughput or a latency SLO.
+
+### All24 obligations: model evidence and remaining blockers
+
+Every row remains OPEN for financial equivalence/cutover. Local model tests can support only the
+stated experiment. No artifact hash, root equality or contract dossier can mark these discharged.
+
+| Obligation | Model evidence target | Remaining blocker |
+| --- | --- | --- |
+| threat-equivalence | Explicit scoped claims and unread-history counterexample | No weaker model relabeled equivalence |
+| complete-bootstrap | Empty synthetic origin only | Complete trusted same-snapshot V1 bootstrap absent |
+| root-authenticity | Content/schema/scope and parent binding | No trusted origin or independent verifier |
+| monotonic-anchor | Expected-head CAS and partial-rollback rejection | Coherent restore, equivocation, key lifecycle unresolved |
+| corruption-equivalence | Read-path hash/mirror/re-execution failures | Unread raw evidence mutation/deletion not synchronously detected |
+| every-writer-fenced | Emulator head CAS only | V1, IAM/Admin, operator, legacy and provider writer closure absent |
+| eligibility-atomicity | Atomic synthetic ownership/head mirrors | Live refund/review/tombstone/catalog/identity fencing absent |
+| atomic-credit-spend | Emulator source/tree/wallet/ledger/receipt/grant atomicity | V1/production integration and external ambiguity protocol absent |
+| exact-conservation | Independent BigInt source/aggregate differential tests | Not arbitrary production histories or trust evidence |
+| historical-fifo | Original root provenance, late credits, independent ordering | Audited financial bootstrap and live eligibility absent |
+| source-identity | Global synthetic identity and retained immutable nodes | Real verifier/catalog/refund evidence integration absent |
+| cross-generation-lineage | No-reset handover, immutable old roots, CAS | Trusted publisher/financial migration absent |
+| scope-idempotency | Purchase/request replay and body conflicts across epochs | Cross-service/recovery/production identity integration absent |
+| receipt-outcomes | Four outcomes, zero debit and current projection | Real API/client/reconciliation adapters absent |
+| receipt-compatibility | Separate format2; V1 unchanged | Storage/API reader version approval and integration absent |
+| refund-trace | Complete pinned cross-epoch event/root traversal | Live refund invalidation and real refund/debt executor absent |
+| snapshot-completeness | Pinned trace pages and immutable root lineage | Trusted V1 capture/resume and45s accounting not changed/proven |
+| migration-eligibility | Empty origin cannot adopt/reset existing state | Financial resumable capture/build/reconciliation absent |
+| activation-eligibility | All authority flags remain disabled | All production activation prerequisites remain open |
+| recovery-eligibility | Read-only lost-response lookup; reject partial restore | Independent anchor/key recovery and approved compatible fallback absent |
+| integrity-availability | Read evidence must exist and hash-match | Unread historic availability and durable external retention unproven |
+| resource-contention | Logical IO/size caps, create failure and race tests | Wire/index/lock/capacity and production contention unmeasured |
+| long-lived-wallet | Synthetic million-source and incremental path copying | Finite caps; O(T log N) trace; durable cold audit/migration unproven |
+| independent-review | Frozen fingerprints and separate read-only phase | Model acceptance does not discharge integration/security gates |
+
+Signatures, hash equality, counters beside mutable records and periodic audits cannot detect arbitrary
+unread historical mutation at each new spend. Coherent privileged rewrite/restore is not authenticated
+by this model or by V1 cross-checks. No signing/witness infrastructure or new trust assumption is
+introduced. All previous production/manual/device/provider/IAM/recovery gates remain disabled/open.
+
+Local final measurements:22 model tests,101 independent BigInt/scale tests and28 real emulator
+cases PASS (151 unique current identities).100 seeds x1000 differential transitions compare every
+source with an independent BigInt ordered model. Synthetic1,000,000 sources:32,269 stored nodes,
+height4; cold build277999.5764ms; warm prefix debit25.493ms/3 changed nodes/33313 proof bytes/
+96 descriptors; late insertion7 changed nodes; peak process RSS768094208 bytes. These observations
+are not production timing/throughput guarantees. The33-source format2 debit measured21 reads/
+10 writes,27842 canonical read bytes/14609 write+path bytes,14952 proof bytes/51 descriptors;
+complete34-event refund trace1119 logical reads. Fourth grant independently instrumented SDK
+get/create/set calls exactly matched25 reads/9 writes,23014 read bytes/10011 write+path bytes,
+2472 proof bytes/8 descriptors. Logical costs exclude transport/index overhead and SDK wire retries.
+
+### Snapshot immutability follow-up
+
+Before the first await, transition() detaches and recursively freezes its bounded Head/command/
+ownership metadata. It independently detaches/freezes the returned head/receipt/ownership graph.
+Caller-owned previous state remains mutable without changing the captured transition or returned
+result; returned objects cannot mutate prior state. Root references contain only hashes/summaries,
+not funding nodes: the existing content-addressed DAG and O(log N) boundary-path updates are unchanged.
+Three controlled-barrier/reference-mutation regressions fail against the original code and pass with
+this fix. A fourth new test measures unchanged source1/33/2049 path reads and copied nodes1/2/3,
+proof bytes390/9998/21465 and descriptors1/34/67 before/after the fix; all original nodes and unchanged
+sibling identities survive. The28 affected emulator cases retain identical encoded/IO budgets,
+including fragmented debit21 reads/10 writes and independently instrumented fourth grant25/9.
+Final targeted evidence is26 model+28 emulator CURRENT PASS;875 unaffected retained identities
+(101 fingerprint-identical tree/oracle/scale,774 prior) yield929 unique identities, exactly four beyond
+the original925 inventory. No new full-suite or million-source rerun is claimed. All24 cutover
+obligations remain OPEN; V1 stays authoritative and authority/trust/cutover flags remain disabled.
