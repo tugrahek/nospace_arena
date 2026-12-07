@@ -163,6 +163,81 @@ Separate approvals remain necessary for the trust/threat model, anchor infrastru
 writer integration, storage/API versions, budgets, freeze/recovery policy and production activation.
 V1 stays authoritative, production gates stay disabled and all unresolved acceptance blockers remain open.
 
+## Financial fence foundation — 34F.1b.4c.1
+
+This foundation is explicitly emulator-only, unintegrated and non-authoritative. No existing financial,
+eligibility, worker, migration or API writer imports it. V1 behavior, schemas, limits, worker8+3 and all
+production gates are unchanged. The modes are only `v1` and `frozen`; no V2/cutover mode exists.
+The new records live exclusively in `shadowFinancialFence*` namespaces of the guarded localhost demo.
+Registration methods are synthetic local control operations, not a production administrator ACL.
+
+Policy and scope enrollment are explicit, create-only operations. A scope binds the original policy
+registration identity. Each control and its paired registration record must have identical closed
+contents and the same Firestore updateTime; every update writes both atomically. Missing one member,
+unknown fields, malformed values, wrong identity, parent-policy replacement and unilateral raw edits
+reject without repair or legacy fallback. There is no unregister, reset, overwrite registration or
+automatic enrollment. Existing policy freeze prevents new scope enrollment and scope thaw.
+Each policy/scope also has a separate create-only immutable enrollment sentinel. All three records
+must agree on identity and registration lineage; loss of both mutable records still rejects. An old
+never-enrolled observation cannot re-register while the permanent sentinel remains.
+
+`observe()` requires server-owned policy/scope registration expectations, persisted independently by
+the future caller across restarts. Explicit null means never enrolled, not "infer legacy from absence".
+Registered expectations reject even when both paired documents have disappeared. Observation is
+read-only and never authorizes a later effect. `check()` re-reads and compares inside the caller's
+transaction, including absent records for a never-enrolled V1 path, so registration races serialize
+with that transaction. Missing registered controls cannot be reinterpreted as unregistered.
+
+Expected pins bind full policy/scope state, registration identity and SDK revision. Eligibility
+invalidation increments eligibilityVersion; mode changes (including same-mode rotations) increment
+both epoch and eligibilityVersion. Safe integer overflow rejects. Values never reset or wrap.
+Restoring old values after an intervening transition changes revision and cannot revive an old CAS
+pin. A no-op rewrite need not change emulator updateTime; it does not create a state transition.
+An atomic two-document
+counter rollback rejects a previously held newer pin; replay also requires current counters at least
+the original resulting counters and unchanged registration identities.
+
+`prepare()` reads/validates controls, original request receipt and exact expected CAS in the supplied
+transaction. Its detached frozen single-use capability is bound to the originating service and SDK
+transaction by a private WeakMap. Only one prepare is allowed per transaction, across service instances,
+preventing two CAS tickets from applying the same counter advance. Tickets expose a frozen replay
+discriminator so future callers must branch before staging any new effect. `apply()` synchronously stages the paired records and create-only
+receipt. Future participants must finish all reads before apply and commit their financial/index/
+eligibility changes in that same transaction; this slice integrates none. An aborted synthetic effect
+transaction proves all-or-none participation, not complete financial writer coverage.
+
+Each request identity is durable within its policy or scope. Exact request/body/expected-pin replay
+returns the immutable original receipt without writes or renewed authorization; changed bodies/pins
+conflict. This read-only reconciliation remains possible after freeze or later epochs. A replay ticket
+must never be used to authorize another financial effect. `change()` uses maxAttempts1 and performs
+no external effects; ambiguous acknowledgements require explicit same-request reconciliation.
+Contention may abort both contenders with maxAttempts1; at most one may commit. Tests establish
+unchanged state after zero commits, then explicitly reconcile and submit a new controlled attempt;
+the foundation itself performs no automatic retry or availability guarantee.
+
+Limits per foundation transition: seven document reads (two control pairs, two permanent sentinels and
+one receipt), four registration writes (pair, sentinel and receipt), three normal update writes,
+4KiB maximum canonical JSON document and 32KiB combined canonical write/path estimate. Replay performs
+seven reads and zero writes; check/observe read six. Permanent enrollment and paired revisions justify
+these bounds instead of the earlier provisional three-read/two-write estimate.
+Budget checks happen before staging; exact-limit and boundary+1 tests also cover malformed numeric
+budgets. Caller financial reads/writes are additional and require separate integrated budgeting.
+These estimates exclude SDK wire/index/billing overhead and are not production capacity evidence.
+
+The store is mutable Admin data. A coherent rewrite/deletion/rollback of controls, mirrors, sentinels, receipts and
+the independently maintained enrollment/CAS expectations cannot be detected by this foundation.
+Fresh observations are not independently authenticated monotonic anchors. IAM exclusivity, old
+binaries, privileged restore/repair tools, durable enrollment trust and unread historical corruption
+remain open. No general rollback resistance, cryptographic trust or financial equivalence is claimed.
+
+Acceptance mapping: every-writer-fenced -> local paired control/CAS/race tests only; eligibility-
+atomicity and atomic-credit-spend -> transaction capability plus synthetic abort/commit tests only;
+scope-idempotency -> immutable replay/conflict tests; recovery-eligibility -> registered absence,
+revision ABA and bounded rollback tests; resource-contention -> SDK counts and boundary tests.
+All24 cutover obligations remain OPEN, including complete writer integration, future refund/debt/
+tombstone/catalog/identity writers, financial/index atomicity, migration fencing and independent review
+of those future integrations. No refund/debt executor or next slice is introduced.
+
 References: [accepted shadow design](financial-audit-v2.md),
 [server SDK/IAM boundary](https://firebase.google.com/docs/firestore/security/rules-conditions),
 [transaction isolation](https://firebase.google.com/docs/firestore/transaction-data-contention).
