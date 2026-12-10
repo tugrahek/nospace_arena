@@ -313,3 +313,64 @@ trustedRoot:false,cutoverEligible:false; no activation or next slice follows fro
 References: [accepted shadow design](financial-audit-v2.md),
 [server SDK/IAM boundary](https://firebase.google.com/docs/firestore/security/rules-conditions),
 [transaction isolation](https://firebase.google.com/docs/firestore/transaction-data-contention).
+
+### Account, token and historical funding writer fencing (34F.1b.4c.2b)
+
+The emulator-only trusted enrollment adapter also protects binding initialization,
+checkout issuance/claim, create-only token persistence and explicit historical
+funding migration. No production issuer, endpoint capability, activation or new
+financial authority is introduced. Existing pure lookups, worker behavior and
+shadow migration remain outside this integration.
+
+Each operation snapshots relevant scalar inputs before its first await and
+acquires one opaque DB/UID/environment-bound pin. Registered business transactions
+use `maxAttempts: 1`; only the explicit never-enrolled profile retains SDK retries.
+All business validation and reads precede fence preparation and atomic write
+staging. Genuine no-ops inspect the same pinned controls without writes, including
+while frozen or at watermark exhaustion. Missing/corrupt registered controls,
+stale pins, ABA changes and forged capabilities fail closed.
+
+Receipt IDs retain the adapter's scope/domain-separated SHA-256 derivation.
+`account-binding` uses the UID for both initialization entry points, including
+atomic binding/owner/first-intent creation. `checkout-intent` and `checkout-claim`
+use the durable intent ID; `token-persist` uses the token-derived purchase ID,
+never plaintext. `funding-migration` hashes the validated `[walletVersion,
+sourceDigest]` snapshot. The existing source digest binds source IDs, credit
+versions, amounts, timestamps and allocation snapshots. A receipt is never repair
+authority: every attempted new effect encountering an existing receipt rejects.
+Different missing-lot subsets cannot reuse a receipt to authorize another plan.
+
+Repeated external intent requests still issue distinct intents; no new external
+idempotency contract or global purchase-to-intent uniqueness rule is added.
+Same-purchase claim replay retains the original completion window without a
+new current-time expiry condition. The coordinator retains separate claim,
+token and credit transactions, each acquiring its own fresh pin.
+
+KMS wrapping/unwrapping stays outside transactions. Pre-commit wrap failure,
+business abort, uncertain commit acknowledgement and post-commit unwrap failure
+are distinct: an error response can accompany a durable envelope. Recovery
+validates the original create-only envelope and never overwrites it or advances
+the watermark again. Ownership, AAD, tombstones and token-derived identity remain
+mandatory; decryption authority is unchanged.
+
+Historical migration constructs a fully validated deterministic write plan before
+fence preparation. Source/wallet/ledger/outbox/refund/tombstone, allocations,
+128-source limit and prior audit checks are unchanged. The first empty audit is a
+durable mutation; a complete identical audit/lot set is a zero-write no-op.
+Migration audit evidence remains version-bound evidence, never spending authority.
+
+Business transaction verification targets: binding new/no-op `9R/5W`, `8R/0W`;
+first intent `9R/6W`, existing-binding intent `9R/4W`; claim new/replay `11R/4W`,
+`10R/0W`; token new/replay `9R/4W`, `8R/0W`; migration mutation
+`(12+3N)R/(D+4)W`, no-op `(11+3N)R/0W`. Fresh pin acquisition separately costs
+`6R/0W`. R counts point-reference read units and query invocations, not returned
+documents, SDK calls or billing. Canonical JSON/path byte estimates are not wire,
+index or production capacity evidence. Transaction attempt/abort measurements and
+durable state checks are recorded separately in local verification evidence.
+
+The historical 2048-source capture deadline failures remain documented with root
+cause **UNDETERMINED**. The original 45-second capture deadline and assertions are
+unchanged; prior controlled passes do not establish causation or production SLOs.
+V1 remains authoritative; financial equivalence is UNPROVEN, all24 obligations
+remain OPEN, trustedRoot/cutoverEligible remain false. Real purchases, production
+migration and cutover retain all existing release gates.

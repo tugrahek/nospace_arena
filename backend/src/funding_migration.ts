@@ -1,3 +1,6 @@
+import { applyWriterMutation, inspectWriter, pinWriter, prepareWriterMutation, writerOptions } from "./financial_writer_fence.js";
+import type { WriterPin } from "./financial_writer_fence.js";
+import { FenceError } from "./financial_fence_contracts.js";
 import { createHash } from "node:crypto";
 import type { Firestore, QueryDocumentSnapshot, Transaction } from "firebase-admin/firestore";
 import { assertGooglePrincipal } from "./auth.js";
@@ -69,7 +72,7 @@ function audit(uid: string, environment: "test" | "production", version: number,
 }
 
 /** All queries/reads complete before writes, including refund evidence and the existing audit. */
-async function migrate(tx: Transaction, db: Firestore, uid: string, environment: "test" | "production") {
+async function migrate(tx: Transaction, db: Firestore, uid: string, environment: "test" | "production", pin: Readonly<WriterPin>) {
   const walletRef = db.doc(`wallets/${uid}`); const auditRef = walletRef.collection("fundingMigration").doc("current");
   const limit = MAX_MIGRATION_RECORDS + 1;
   const [wallet, purchases, ledger, savedLots, previous] = await Promise.all([
@@ -84,12 +87,19 @@ async function migrate(tx: Transaction, db: Firestore, uid: string, environment:
   const entries = new Map(ledger.docs.map((doc) => [doc.id, doc]));
   const sources = await Promise.all(purchases.docs.map((doc) => source(tx, db, doc, uid, environment, entries)));
   validateHistory(sources, ledger.size, balance, version);
-  return persist(tx, walletRef, auditRef, savedLots.docs, sources, previous.data(), uid, environment, balance, version);
+  const plan = planMigration(savedLots.docs, sources, previous.data(), uid, environment, balance, version);
+  if (plan.same && plan.missing.length === 0) { await inspectWriter(tx, pin); return plan.result; }
+  // Scope/domain separation is supplied by the adapter; this identifies the complete validated source snapshot.
+  const identity = createHash("sha256").update(JSON.stringify([plan.snapshot.walletVersion, plan.snapshot.sourceDigest])).digest("hex");
+  const mutation = await prepareWriterMutation(tx, pin, "funding-migration", identity);
+  for (const lot of plan.missing) tx.create(walletRef.collection("fundingLots").doc(lot.purchaseId), lot);
+  if (!plan.same) tx.set(auditRef, plan.snapshot);
+  applyWriterMutation(tx, mutation);
+  return plan.result;
 }
 
 /** Existing allocation snapshots are validated and retained byte-for-byte, never reset. */
-function persist(tx: Transaction, walletRef: FirebaseFirestore.DocumentReference, auditRef: FirebaseFirestore.DocumentReference,
-  saved: readonly QueryDocumentSnapshot[], sources: readonly Source[], previous: unknown,
+function planMigration(saved: readonly QueryDocumentSnapshot[], sources: readonly Source[], previous: unknown,
   uid: string, environment: "test" | "production", balance: number, version: number) {
   const expected = new Map(sources.map((s) => [s.lot.purchaseId, s.lot]));
   const found = new Map(saved.map((doc) => [doc.id, doc.data()]));
@@ -110,21 +120,25 @@ function persist(tx: Transaction, walletRef: FirebaseFirestore.DocumentReference
   }
   const keys = Object.keys(snapshot) as (keyof Audit)[];
   const same = previous !== undefined && keys.every((key) => (previous as Audit)[key] === snapshot[key]);
-  for (const lot of lots) if (!found.has(lot.purchaseId)) tx.create(walletRef.collection("fundingLots").doc(lot.purchaseId), lot);
-  if (!same) tx.set(auditRef, snapshot);
-  return Object.freeze({ walletVersion: version, lotCount: lots.length, createdLots: lots.length - saved.length, ...totals });
+  const missing = lots.filter((lot) => !found.has(lot.purchaseId));
+  return Object.freeze({ snapshot, same, missing,
+    result: Object.freeze({ walletVersion: version, lotCount: lots.length, createdLots: missing.length, ...totals }) });
 }
 
 /** Explicit internal invocation only; no startup hook, HTTP route, CLI or automatic production migration. */
-export async function migrateHistoricalFunding(db: Firestore, principal: WalletPrincipal, deployment: WalletDeployment) {
+export async function migrateHistoricalFunding(db: Firestore, principal: WalletPrincipal, deployment: WalletDeployment, supplied?: Readonly<WriterPin>) {
   assertGooglePrincipal(principal); assertDeployment(db, deployment);
   const uid = principal.uid; const environment = deployment.environment;
-  try { return await db.runTransaction((tx) => migrate(tx, db, uid, environment)); }
+  try {
+    const pin = await pinWriter(db, uid, environment, supplied);
+    return await db.runTransaction((tx) => migrate(tx, db, uid, environment, pin), writerOptions(pin));
+  }
   catch (error) {
     if (error instanceof FundingError) {
       if (error.code === "invalid-funding-state") throw new FundingError("funding-review-required");
       throw error;
     }
+    if (error instanceof FenceError && error.code !== "unavailable") throw new FundingError("funding-review-required");
     if (error instanceof CreditError) throw new FundingError("funding-review-required");
     throw new FundingError("funding-unavailable");
   }

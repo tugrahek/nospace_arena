@@ -151,9 +151,15 @@ test("consumed credit remains migratable", async () => {
 test("migration failure at commit produces no partial lots or audit and no financial changes", async () => {
   await legacy(); const before = await immutableFinance(); const sentinel = db.doc("failureInjection/existing"); await sentinel.create({ unchanged: true });
   const original = db.runTransaction.bind(db);
-  db.runTransaction = (callback, options) => original(async (tx) => { const result = await callback(tx); tx.create(sentinel, {}); return result; }, options);
+  let businessReached = 0;
+  db.runTransaction = (callback, options) => original(async (tx) => {
+    const result = await callback(tx);
+    if (!(options && "readOnly" in options && options.readOnly)) { businessReached++; tx.create(sentinel, {}); }
+    return result;
+  }, options);
   try { await assert.rejects(migration(), FundingError); }
   finally { db.runTransaction = original; }
+  assert.ok(businessReached > 0, "commit fault must reach the business write transaction");
   assert.equal((await wallet.collection("fundingLots").get()).empty, true);
   assert.equal((await wallet.collection("fundingMigration").get()).empty, true); assert.deepEqual(await immutableFinance(), before);
 });

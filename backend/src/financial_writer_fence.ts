@@ -63,7 +63,7 @@ export async function inspectWriter(tx: Transaction, value: Readonly<WriterPin>)
 }
 /** Prepare exactly once after all business reads; freeze gates are stronger than the administrative invalidate operation. */
 export async function prepareWriterMutation(tx: Transaction, value: Readonly<WriterPin>,
-  operation: "credit" | "paid-unlock", businessId: string): Promise<Readonly<WriterMutation>> {
+  operation: "credit" | "paid-unlock" | "account-binding" | "checkout-intent" | "checkout-claim" | "token-persist" | "funding-migration", businessId: string): Promise<Readonly<WriterMutation>> {
   const pin = pinned(value); const { owner, observation } = pin;
   fenceAssert((!observation.policy || observation.policy.control.mode === "v1") &&
     (!observation.scope || observation.scope.control.mode === "v1"), "frozen");

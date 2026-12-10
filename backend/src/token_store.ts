@@ -1,3 +1,6 @@
+import { applyWriterMutation, inspectWriter, pinWriter, prepareWriterMutation, writerOptions } from "./financial_writer_fence.js";
+import type { WriterPin } from "./financial_writer_fence.js";
+import { FenceError } from "./financial_fence_contracts.js";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
@@ -102,7 +105,7 @@ async function decrypt(value: unknown, context: TokenContext, keys: KeyWrapper):
 
 /** Create-only, ownership-bound envelope persistence. No KMS calls inside a transaction. */
 export async function persistPurchaseToken(db: Firestore, principal: WalletPrincipal, deployment: WalletDeployment,
-  context: TokenContext, token: string, keys: KeyWrapper): Promise<void> {
+  context: TokenContext, token: string, keys: KeyWrapper, supplied?: Readonly<WriterPin>): Promise<void> {
   authorize(db, principal, context, deployment);
   if (typeof token !== "string" || !token.trim() || token.length > 16_384 ||
       purchaseIdentity(context.packageName, token) !== context.purchaseId) throw new VerificationError("invalid-request");
@@ -110,6 +113,7 @@ export async function persistPurchaseToken(db: Firestore, principal: WalletPrinc
   const bound: TokenContext = { purchaseId: context.purchaseId, uid: context.uid,
     packageName: context.packageName, sku: context.sku, environment: context.environment };
   try {
+    const pin = await pinWriter(db, bound.uid, bound.environment, supplied);
     const candidate = await encrypt(bound, token, keys);
     const saved = await db.runTransaction(async (tx) => {
       const ref = db.doc(`purchaseTokens/${bound.purchaseId}`);
@@ -117,12 +121,18 @@ export async function persistPurchaseToken(db: Firestore, principal: WalletPrinc
         tx.get(ref), tx.get(db.doc(`tokenTombstones/${bound.purchaseId}`)),
       ]);
       if (tombstone.exists) throw new VerificationError("review-required");
-      if (existing.exists) return validateRecord(existing.data(), bound);
+      if (existing.exists) {
+        const record = validateRecord(existing.data(), bound);
+        await inspectWriter(tx, pin); return record;
+      }
+      const mutation = await prepareWriterMutation(tx, pin, "token-persist", bound.purchaseId);
       tx.create(ref, candidate);
+      applyWriterMutation(tx, mutation);
       return candidate;
-    });
+    }, writerOptions(pin));
     if (await decrypt(saved, bound, keys) !== token) throw new VerificationError("token-unavailable");
   } catch (error) {
+    if (error instanceof FenceError && error.code !== "unavailable") throw new VerificationError("review-required");
     if (error instanceof VerificationError) throw error;
     throw new VerificationError("token-unavailable");
   }
