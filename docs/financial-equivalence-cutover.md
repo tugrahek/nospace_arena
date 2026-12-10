@@ -238,6 +238,78 @@ All24 cutover obligations remain OPEN, including complete writer integration, fu
 tombstone/catalog/identity writers, financial/index atomicity, migration fencing and independent review
 of those future integrations. No refund/debt executor or next slice is introduced.
 
+## Credit and paid-unlock writer participation — 34F.1b.4c.2a
+
+This slice supersedes the earlier foundation-only "no writer imports" description only for credit
+and paid-unlock participation. Both remain V1 financial operations with original purchase/request
+identities, schema1 receipts, limits, historical FIFO, full bounded audit and current projections.
+The existing binding, token, worker, catalog and migration writers are not integrated here. No V2
+financial authority, refund executor, scheduler, provider call or production enrollment is introduced.
+
+The adapter issues a detached immutable opaque enrollment capability only from verified server
+composition in the resolved localhost demo SDK. A private WeakMap binds DB instance, UID, environment,
+policy/scope registrations and the original policy lineage. Installation is once per DB/UID lifetime:
+no replacement, downgrade or uninstall. Missing configuration, unrecognized/cast/JSON capabilities,
+wrong scope/environment/DB or corrupted/missing registered records reject. Neither request fields nor
+document absence select legacy behavior. Explicit never-enrolled test/server configuration preserves
+V1 business semantics; its transaction checks all six absent/present enrollment/control records.
+There is no production issuer, durable production enrollment provider or partial production rollout.
+Unconfigured production calls fail closed; existing production gates remain disabled.
+
+Every invocation acquires a scoped pin before its financial transaction or accepts only an opaque
+pin previously issued for that same installed capability. This is not a trusted monotonic external
+anchor. Caller inputs/pins are detached before asynchronous work; credit timestamps are copied too.
+Registered transactions use maxAttempts1 with no automatic stale-pin refresh. Explicit never-enrolled
+V1 transactions retain the original SDK retry budget. An attempted enrollment races with the same
+transaction reads and cannot silently turn an old never-enrolled observation into a registered write.
+
+New business writes explicitly require v1 policy and scope modes; the administrative foundation
+invalidate operation alone is insufficient because it intentionally works while frozen. The adapter
+prepares against full expected CAS, rejects a replay ticket for any new business effect, then stages
+the business documents, paired control/eligibilityVersion update and fence receipt in one transaction.
+All business/fence reads precede every write. Operation-domain-separated fence IDs bind the unchanged
+global purchase identity or owner-scoped spend identity. No source/index dual write or async repair.
+
+The eligibilityVersion increment is the durable shadow invalidation watermark: evidence pinned to
+an older version cannot be claimed current. This slice does not rewrite/publish a shadow root or
+integrate existing shadow migration/readers; those observations remain non-authoritative and stale.
+Every new zero-debit business receipt increments eligibilityVersion once. Existing business replay,
+historical lookup and no-op are read-only, validate current enrollment/CAS, and never increment it.
+Historical reconciliation may read while frozen or at counter exhaustion; it grants no new authority.
+After a lost acknowledgement, the original business result/current projection is reconciled without
+another effect. Missing business evidence cannot be recreated using an already consumed fence ID.
+Unilateral corruption/retained stale or ABA pins reject; coherent privileged rollback of all store
+evidence and trusted expectations, old binaries and IAM bypass remain unresolved as before.
+
+Measured transaction budgets distinguish read units (point references plus query invocations) from
+actual SDK method invocations and result documents. Credit has six existing point reads and FIVE
+business writes: with the seven-read/three-write fence, actual13R/8W corrects the proposed13R/9W.
+Its getAll batch yields eight SDK read methods; initial control documents returned6/missing points7.
+Paid positive spend is (17+3N+2A)R/(K+9)W, including the unchanged full audit. N is funding-source
+count, A prior allocations, K actual funding fragments<=32. A new zero-debit receipt instead writes4;
+replay/lookup uses12R/0W. Pin acquisition is a separate6R/0W metadata transaction, not hidden inside
+the displayed financial budget. Registered attempts have zero SDK retries in successful measurements;
+contention may abort all contenders. Legacy retry tests include every aborted attempt's reads and
+staged writes and distinguish these from the one durable commit.
+
+Budget fixtures cover N1/32/128 and prior allocations: N128,K32,A0 =>401 read units/396 SDK read
+methods/521 returned documents/131 missing points/133 queries/41 writes. Empty queries remain counted
+as queries, not imaginary returned documents. JSON data/path bytes for reads and staged writes are
+recorded separately, including repeated snapshots and aborted attempts; these are local encoded
+estimates, not SDK wire, index entries, billing or production SLO evidence. No guarantee is weakened
+to meet the proposed budget; original V1 overflow, source32/33 and full-history corruption rejections
+remain. Foundation4KiB document/32KiB write-path bounds apply to fence records only; caller financial
+IO and query result bytes are additional, fully measured work with existing V1 limits unchanged.
+
+Acceptance tests cover installed provenance, corrupted/missing sentinels/pairs, unknown enrollment,
+global identity/body conflicts, all outcomes, zero-debit/version rules, frozen/stale/ABA rejection,
+concurrent credit/spend, commit abort, lost acknowledgements, replay-driven repair rejection and SDK
+retry accounting. Affected dependencies require new regression evidence; unrelated retained test
+identities require unchanged source/config/runtime/compiled dependency fingerprints. Writer coverage,
+trusted production bootstrap, all other eligibility writers, migration freshness, IAM, independent
+anchors and all24 full equivalence/cutover obligations remain OPEN. V1 authoritative; authority:none,
+trustedRoot:false,cutoverEligible:false; no activation or next slice follows from these local tests.
+
 References: [accepted shadow design](financial-audit-v2.md),
 [server SDK/IAM boundary](https://firebase.google.com/docs/firestore/security/rules-conditions),
 [transaction isolation](https://firebase.google.com/docs/firestore/transaction-data-contention).

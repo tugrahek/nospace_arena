@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
-import { Firestore, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
+import { createWalletDatabase } from "../src/verification_contracts.js";
+import { configureLegacyWriters, deployment } from "./verification-fixtures.js";
 import { ANDROID_PACKAGE } from "../src/catalog.js";
 import { CreditError, creditVerifiedPurchase } from "../src/credit.js";
 import type { TrustedPurchaseResult } from "../src/credit.js";
@@ -9,10 +12,10 @@ import type { TrustedPurchaseResult } from "../src/credit.js";
 const projectId = "demo-nospace-wallet";
 let db: Firestore;
 
-before(() => {
+before(async () => {
   assert.equal(process.env.GCLOUD_PROJECT, projectId);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
-  db = new Firestore({ projectId });
+  db = createWalletDatabase(deployment); await configureLegacyWriters(db);
 });
 
 beforeEach(async () => {

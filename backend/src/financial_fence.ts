@@ -81,6 +81,13 @@ export class FinancialFence {
       return current;
     }, true);
   }
+  /** Transaction-local enrollment/CAS validation for historical reads; frozen mode grants no new writes. */
+  async inspect(tx: Transaction, input: FenceEnrollment, observation: FenceObservation): Promise<void> {
+    const enrolled = fenceEnrollment(input); const expected = fenceObservation(observation); this.context(expected);
+    const current = await this.read(tx);
+    fenceAssert((current.policy?.control.registrationId ?? null) === enrolled.policy &&
+      (current.scope?.control.registrationId ?? null) === enrolled.scope && fenceEqual(current, expected), "stale");
+  }
   /** Future participants must call inside their financial transaction, never authorize from observe(). */
   async check(tx: Transaction, input: FenceObservation): Promise<void> {
     const expected = fenceObservation(input); this.context(expected);

@@ -11,6 +11,7 @@ import { PlayClient } from "../src/play_client.js";
 import { purchaseIdentity } from "../src/purchase_identity.js";
 import { createWalletDatabase } from "../src/verification_contracts.js";
 import type { KeyWrapper, TokenContext } from "../src/token_store.js";
+import { issueWriterEnrollment, installWriterEnrollment } from "../src/financial_writer_fence.js";
 
 export const deployment = Object.freeze({ environment: "test" as const,
   projectId: "demo-nospace-wallet", otherEnvironmentProjectId: "demo-nospace-wallet-production" });
@@ -44,10 +45,21 @@ export function testKeys(): KeyWrapper {
   };
 }
 
+const writerDatabases = new Set<Firestore>();
+const configuredWriters = new WeakSet<Firestore>();
+/** Explicit server-owned never-enrolled test bootstrap; registered integration fixtures use a separate DB instance. */
+export async function configureLegacyWriters(db: Firestore): Promise<void> {
+  if (configuredWriters.has(db)) return;
+  for (const token of ["good-a", "good-b"]) {
+    const capability = issueWriterEnrollment(db, await principal(token), deployment, { policy: null, scope: null });
+    installWriterEnrollment(db, capability);
+  }
+  configuredWriters.add(db);
+}
 export function emulatorDatabase(): Firestore {
   assert.equal(process.env.GCLOUD_PROJECT, deployment.projectId);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
-  return createWalletDatabase(deployment);
+  const db = createWalletDatabase(deployment); writerDatabases.add(db); return db;
 }
 
 export async function clearEmulator(): Promise<void> {
@@ -56,6 +68,7 @@ export async function clearEmulator(): Promise<void> {
   const response = await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${deployment.projectId}/databases/(default)/documents`,
     { method: "DELETE" });
   assert.equal(response.ok, true);
+  for (const db of writerDatabases) await configureLegacyWriters(db);
 }
 
 export async function newIntent(db: Firestore, token = "good-a"): Promise<CheckoutIntent> {

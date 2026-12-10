@@ -1,3 +1,7 @@
+import { pinWriter, writerOptions, inspectWriter, prepareWriterMutation, applyWriterMutation } from "./financial_writer_fence.js";
+import type { WriterPin } from "./financial_writer_fence.js";
+import { FenceError } from "./financial_fence_contracts.js";
+import type { Transaction } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { ANDROID_PACKAGE, requireCoinPack } from "./catalog.js";
@@ -77,7 +81,8 @@ function validateInput(value: TrustedPurchaseResult): TrustedPurchaseResult {
     uid: value.uid, packageName: value.packageName, purchaseToken: value.purchaseToken,
     sku: value.sku, quantity: value.quantity, environment: value.environment,
     accountBinding: value.accountBinding, purchaseState: value.purchaseState,
-    verifiedAt: value.verifiedAt, acknowledgementDeadlineAt: value.acknowledgementDeadlineAt,
+    verifiedAt: new Timestamp(value.verifiedAt.seconds, value.verifiedAt.nanoseconds),
+    acknowledgementDeadlineAt: new Timestamp(value.acknowledgementDeadlineAt.seconds, value.acknowledgementDeadlineAt.nanoseconds),
   });
 }
 
@@ -123,10 +128,19 @@ export function originalResult(purchase: VerifiedPurchase, ledger: unknown, outb
  * No handler exports this function; TS types do not authenticate a caller.
  * Firestore may retry this callback: it contains no external effects/Play calls.
  */
-export async function creditVerifiedPurchase(
-  db: Firestore, verified: TrustedPurchaseResult,
-): Promise<CreditResult> {
-  const input = validateInput(verified);
+export async function creditVerifiedPurchase(db: Firestore, verified: TrustedPurchaseResult,
+  suppliedPin?: Readonly<WriterPin>): Promise<CreditResult> {
+  const input = validateInput(verified); const scope = creditScope(db, input);
+  try {
+    const pin = await pinWriter(db, input.uid, input.environment, suppliedPin);
+    return await db.runTransaction((tx) => executeCredit(tx, input, scope, pin), writerOptions(pin));
+  } catch (error) {
+    if (error instanceof FenceError && error.code === "invalid") throw new CreditError("purchase-conflict");
+    if (error instanceof FenceError && error.code !== "unavailable") throw new CreditError("invalid-credit-state");
+    throw error;
+  }
+}
+function creditScope(db: Firestore, input: TrustedPurchaseResult) {
   const pack = requireCoinPack(input.sku, input.quantity);
   const purchaseId = purchaseIdentity(input.packageName, input.purchaseToken);
   const eventId = `purchase_credit_${purchaseId}`;
@@ -142,57 +156,55 @@ export async function creditVerifiedPurchase(
     environment: input.environment, accountBinding: input.accountBinding,
     status: "credited", verifiedAt: input.verifiedAt,
   };
-  return db.runTransaction(async (tx) => {
-    // All reads precede every write, including global deletion/replay tombstones.
-    const [existing, tombstone, walletDoc, ledgerDoc, outboxDoc, lotDoc] = await Promise.all([
-      tx.get(purchaseRef), tx.get(tombstoneRef), tx.get(walletRef),
-      tx.get(ledgerRef), tx.get(outboxRef), tx.get(lotRef),
-    ]);
-    if (tombstone.exists) throw new CreditError("purchase-blocked");
-    const wallet: unknown = walletDoc.exists ? walletDoc.data() : {
-      schemaVersion: 1, uid: input.uid, paidBalance: 0, version: 0,
-      status: "active", updatedAt: Timestamp.now(),
-    };
-    validateWallet(wallet, input.uid);
-    if (existing.exists) {
-      validatePurchase(existing.data(), purchase);
-      if (!walletDoc.exists) throw new CreditError("invalid-credit-state");
-      const result = originalResult(purchase, ledgerDoc.data(), outboxDoc.data());
-      if (result.walletVersion > wallet.version ||
-          (result.walletVersion === wallet.version && result.balanceAfter !== wallet.paidBalance)) {
-        throw new CreditError("invalid-credit-state");
-      }
-      if (lotDoc.exists) {
-        try { validateFundingLot(lotDoc.data(), fundingFromCredit(existing.data(), ledgerDoc.data(), input.uid, purchaseId, input.environment)); }
-        catch { throw new CreditError("invalid-credit-state"); }
-      }
-      // Missing legacy lots are migrated explicitly, never repaired/reset by credit replay.
-      return result;
-    }
-    if (ledgerDoc.exists || outboxDoc.exists || lotDoc.exists) throw new CreditError("invalid-credit-state");
-    if (wallet.status !== "active") throw new CreditError("wallet-unavailable");
-    const balanceAfter = wallet.paidBalance + pack.coins;
-    const version = wallet.version + 1;
-    if (!Number.isSafeInteger(balanceAfter) || !Number.isSafeInteger(version)) {
-      throw new CreditError("numeric-overflow");
-    }
-    const now = Timestamp.now();
-    const ledger: LedgerEntry = {
-      eventId, uid: input.uid, cause: { kind: "purchase_credit", purchaseId },
-      delta: pack.coins, balanceAfter, walletVersion: version, createdAt: now,
-    };
-    const outbox: ConsumptionOutbox = {
-      purchaseId, uid: input.uid, state: "pending", attempts: 0, nextAttemptAt: now,
-      acknowledgementDeadlineAt: input.acknowledgementDeadlineAt,
-    };
-    tx.create(purchaseRef, purchase);
-    if (walletDoc.exists) tx.update(walletRef, { paidBalance: balanceAfter, version, updatedAt: now });
-    else tx.create(walletRef, { ...wallet, paidBalance: balanceAfter, version, updatedAt: now });
-    tx.create(ledgerRef, ledger);
-    tx.create(outboxRef, outbox);
-    tx.create(lotRef, fundingFromCredit(purchase, ledger, input.uid, purchaseId, input.environment));
-    return Object.freeze({ purchaseId, coins: pack.coins, balanceAfter, walletVersion: version });
-  });
+  return { purchaseId, purchaseRef, walletRef, ledgerRef, lotRef, outboxRef, tombstoneRef, purchase };
+}
+type CreditScope = ReturnType<typeof creditScope>;
+function replayCredit(input: TrustedPurchaseResult, scope: CreditScope, wallet: Wallet,
+  ledger: unknown, outbox: unknown, lot: unknown, saved: unknown): CreditResult {
+  validatePurchase(saved, scope.purchase);
+  const result = originalResult(scope.purchase, ledger, outbox);
+  if (result.walletVersion > wallet.version || (result.walletVersion === wallet.version && result.balanceAfter !== wallet.paidBalance)) {
+    throw new CreditError("invalid-credit-state");
+  }
+  if (lot !== undefined) {
+    try { validateFundingLot(lot, fundingFromCredit(saved, ledger, input.uid, scope.purchaseId, input.environment)); }
+    catch { throw new CreditError("invalid-credit-state"); }
+  }
+  return result;
+}
+async function executeCredit(tx: Transaction, input: TrustedPurchaseResult, scope: CreditScope, pin: Readonly<WriterPin>): Promise<CreditResult> {
+  const { purchaseRef, tombstoneRef, walletRef, ledgerRef, outboxRef, lotRef, purchaseId } = scope;
+  const [existing, tombstone, walletDoc, ledgerDoc, outboxDoc, lotDoc] = await Promise.all([
+    tx.get(purchaseRef), tx.get(tombstoneRef), tx.get(walletRef), tx.get(ledgerRef), tx.get(outboxRef), tx.get(lotRef),
+  ]);
+  if (tombstone.exists) throw new CreditError("purchase-blocked");
+  const wallet: unknown = walletDoc.exists ? walletDoc.data() : {
+    schemaVersion: 1, uid: input.uid, paidBalance: 0, version: 0, status: "active", updatedAt: Timestamp.now(),
+  };
+  validateWallet(wallet, input.uid);
+  if (existing.exists) {
+    validatePurchase(existing.data(), scope.purchase);
+    if (!walletDoc.exists) throw new CreditError("invalid-credit-state");
+    const result = replayCredit(input, scope, wallet, ledgerDoc.data(), outboxDoc.data(), lotDoc.data(), existing.data());
+    await inspectWriter(tx, pin); return result;
+  }
+  if (ledgerDoc.exists || outboxDoc.exists || lotDoc.exists) throw new CreditError("invalid-credit-state");
+  if (wallet.status !== "active") throw new CreditError("wallet-unavailable");
+  const balanceAfter = wallet.paidBalance + scope.purchase.coins; const version = wallet.version + 1;
+  if (!Number.isSafeInteger(balanceAfter) || !Number.isSafeInteger(version)) throw new CreditError("numeric-overflow");
+  const now = Timestamp.now();
+  const ledger: LedgerEntry = { eventId: `purchase_credit_${purchaseId}`, uid: input.uid, cause: { kind: "purchase_credit", purchaseId },
+    delta: scope.purchase.coins, balanceAfter, walletVersion: version, createdAt: now };
+  const outbox: ConsumptionOutbox = { purchaseId, uid: input.uid, state: "pending", attempts: 0, nextAttemptAt: now,
+    acknowledgementDeadlineAt: input.acknowledgementDeadlineAt };
+  const mutation = await prepareWriterMutation(tx, pin, "credit", purchaseId);
+  tx.create(purchaseRef, scope.purchase);
+  if (walletDoc.exists) tx.update(walletRef, { paidBalance: balanceAfter, version, updatedAt: now });
+  else tx.create(walletRef, { ...wallet, paidBalance: balanceAfter, version, updatedAt: now });
+  tx.create(ledgerRef, ledger); tx.create(outboxRef, outbox);
+  tx.create(lotRef, fundingFromCredit(scope.purchase, ledger, input.uid, purchaseId, input.environment));
+  applyWriterMutation(tx, mutation);
+  return Object.freeze({ purchaseId, coins: scope.purchase.coins, balanceAfter, walletVersion: version });
 }
 
 /** Authorized historical result only, never a claim that an entitlement is valid.
@@ -209,6 +221,7 @@ export async function readExistingCredit(db: Firestore, principal: WalletPrincip
     throw new VerificationError("ownership-conflict");
   }
   const pack = requireCoinPack(context.sku, 1);
+  const pin = await pinWriter(db, principal.uid, deployment.environment);
   return db.runTransaction(async (tx) => {
     const [purchaseDoc, tombstone, walletDoc, ledgerDoc, outboxDoc] = await Promise.all([
       tx.get(db.doc(`purchases/${context.purchaseId}`)), tx.get(db.doc(`tokenTombstones/${context.purchaseId}`)),
@@ -216,6 +229,7 @@ export async function readExistingCredit(db: Firestore, principal: WalletPrincip
       tx.get(db.doc(`wallets/${principal.uid}/ledger/purchase_credit_${context.purchaseId}`)),
       tx.get(db.doc(`consumptionOutbox/${context.purchaseId}`)),
     ]);
+    await inspectWriter(tx, pin);
     if (tombstone.exists) throw new CreditError("purchase-blocked");
     if (!purchaseDoc.exists) {
       if (ledgerDoc.exists || outboxDoc.exists) throw new CreditError("invalid-credit-state");

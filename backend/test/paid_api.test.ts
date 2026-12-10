@@ -96,7 +96,8 @@ test("GET queries use read-only transactions and never invoke purchase or mutate
   db.runTransaction = (callback, options) => { if (options && "readOnly" in options && options.readOnly) reads++; return transaction(callback, options); };
   try { for (const r of [req("/v1/paid-catalog"), req("/v1/paid-entitlements"), receipt()]) assertReply(await api(r), 200); }
   finally { PaidUnlockService.prototype.purchase = purchase; db.runTransaction = transaction; }
-  assert.equal(reads, 3); assert.deepEqual(await financeSnapshot(db), before);
+  // Catalog, entitlements, receipt and its separate enrollment-pin acquisition are all read-only.
+  assert.equal(reads, 4); assert.deepEqual(await financeSnapshot(db), before);
 });
 test("current catalog switch/unavailability cannot erase valid historical receipt", async () => {
   await ready(); const api = handler(); const first = (await api(post())).body as ResultDto;
@@ -142,9 +143,12 @@ for (const corruption of ["missing-counter", "counter-version", "extra-rights", 
 }
 test("entitlements snapshot stays internally consistent across a concurrent committed unlock", async () => {
   await ready(3); const api = handler(); const transaction = db.runTransaction.bind(db);
+  let paused = false;
   let release!: () => void; let entered!: () => void; const barrier = new Promise<void>((r) => { release = r; }); const started = new Promise<void>((r) => { entered = r; });
   db.runTransaction = (callback, options) => transaction(async (tx) => {
-    const result = await callback(tx); if (options && "readOnly" in options && options.readOnly) { entered(); await barrier; } return result;
+    const result = await callback(tx);
+    // Pause the GET snapshot only; the concurrent POST also acquires a read-only enrollment pin.
+    if (!paused && options && "readOnly" in options && options.readOnly) { paused = true; entered(); await barrier; } return result;
   }, options);
   try {
     const pending = api(req("/v1/paid-entitlements")); await started; assertReply(await api(post()), 200); release();
