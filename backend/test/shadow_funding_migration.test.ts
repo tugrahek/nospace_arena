@@ -1,6 +1,8 @@
 import { issueWorkerTarget } from "../src/financial_writer_fence.js";
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
+import type { Firestore } from "firebase-admin/firestore";
+import { registeredWriters } from "./financial_writer_fixtures.js";
 import { Timestamp } from "firebase-admin/firestore";
 import { ShadowFundingMigration } from "../src/shadow_funding_migration.js";
 import { FundingIndexError, INDEX_BUDGET } from "../src/funding_index_contracts.js";
@@ -9,11 +11,12 @@ import { creditVerifiedPurchase } from "../src/credit.js";
 import { PaidUnlockService } from "../src/paid_unlock_service.js";
 import { ConsumptionOutboxStore } from "../src/consumption_outbox.js";
 import { createWalletDatabase } from "../src/verification_contracts.js";
-import { clearEmulator, deployment, emulatorDatabase, principal } from "./verification-fixtures.js";
+import { clearEmulator, deployment, principal } from "./verification-fixtures.js";
 import { financeSnapshot, fixtureCatalog, request, seedCatalog, seedFunding } from "./paid_unlock_fixtures.js";
 
-const db = emulatorDatabase(); const id = (n = 1) => n.toString(16).padStart(64, "0"); let now: number;
-beforeEach(async () => { await clearEmulator(); now = Date.now(); }); after(() => db.terminate());
+let db: Firestore; const id = (n = 1) => n.toString(16).padStart(64, "0"); let now: number;
+beforeEach(async () => { await clearEmulator(); db = (await registeredWriters(["good-a", "good-b"])).db; now = Date.now(); });
+afterEach(() => db.terminate());
 const code = (name: string) => (e: unknown) => e instanceof FundingIndexError && e.code === name;
 const make = async (token = "good-a") => new ShadowFundingMigration(db, await principal(token), deployment, () => now);
 const ref = (m: ShadowFundingMigration, n = 1) => db.doc(`${m.namespace}/generations/${id(n)}`);
@@ -136,7 +139,9 @@ test("shadow emulator concurrent credit/spend/review cannot make a historical ro
   const worker = new ConsumptionOutboxStore(db, deployment, () => Timestamp.fromMillis(Date.now()), () => 0,
     (job) => job === ids[0] ? target : undefined); const work = await worker.claim(ids[0]!);
   assert.ok(work); assert.equal(await worker.finish(work, "review_required"), true);
-  const before = await financeSnapshot(db); await m.build(lease); const result = await m.publish(lease);
+  const before = await financeSnapshot(db); await assert.rejects(m.build(lease), code("shadow-index-stale"));
+  await assert.rejects(m.publish(lease), code("shadow-index-stale")); const result = await m.inspect(id());
+  assert.equal((await db.doc(m.namespace).get()).get("published"), null);
   assert.equal(result.head!.checkpoint.walletVersion, version); assert.equal(result.freshness, "unclaimed");
   assert.ok((await db.doc("wallets/owner-a").get()).get("version") > version); assert.deepEqual(await financeSnapshot(db), before);
   now += INDEX_BUDGET.leaseMs; const n = await make(); const next = await n.begin(id(2)); await assert.rejects(n.capture(next));
@@ -146,8 +151,11 @@ test("shadow emulator financial snapshot is pinned even when credit commits betw
   await creditVerifiedPurchase(db, { uid: "owner-a", packageName: "com.tugrahek.nospace", purchaseToken: "synthetic-shadow-after-snapshot",
     sku: "coins_500", quantity: 1, environment: "test", accountBinding: "synthetic-binding", purchaseState: "purchased",
     verifiedAt: Timestamp.now(), acknowledgementDeadlineAt: Timestamp.fromMillis(Date.now() + 3600000) });
-  const result = await m.capture(lease); assert.equal(result.head!.checkpoint.counts.fundingLots, 33);
-  await m.build(lease); await m.publish(lease);
+  const result = await m.inspect(id()); assert.equal(result.head!.checkpoint.counts.fundingLots, 33);
+  await assert.rejects(m.capture(lease), code("shadow-index-stale"));
+  await assert.rejects(m.build(lease), code("shadow-index-stale"));
+  await assert.rejects(m.publish(lease), code("shadow-index-stale"));
+  assert.equal((await db.doc(m.namespace).get()).get("published"), null);
 });
 test("shadow emulator measures 129-source migration beyond V1 without increasing financial limits", async (t) => {
   await seedFunding(db, 129); const m = await make(); const lease = await m.begin(id()); const start = performance.now();

@@ -6,7 +6,7 @@ import type { WalletDeployment } from "./verification_contracts.js";
 import { assertShadowEmulator } from "./shadow_funding_snapshot.js";
 import { FinancialFence } from "./financial_fence.js";
 import type { FenceTicket } from "./financial_fence.js";
-import { fenceAssert, fenceEnrollment, fenceEqual } from "./financial_fence_contracts.js";
+import { fenceAssert, fenceEnrollment, fenceEqual, fenceObservation } from "./financial_fence_contracts.js";
 import type { FenceControl, FenceEnrollment, FenceObservation } from "./financial_fence_contracts.js";
 
 /** Opaque server composition handles; JSON, casts and request fields confer no provenance. */
@@ -137,4 +137,14 @@ export function inspectWorkerContinuation(value: Readonly<WriterPin>, doc: Docum
     const revision = doc.updateTime && `${doc.updateTime.seconds}:${String(doc.updateTime.nanoseconds).padStart(9, "0")}`;
     fenceAssert(revision === observation.scope.revision, "stale");
   }
+}
+
+/** Export evidence only from an installed opaque capability; durable JSON never creates a pin.
+ * A resumed reader compares every field/revision with its newly acquired trusted pin, never refreshes C. */
+export function registeredWriterObservation(value: Readonly<WriterPin>, expected?: Readonly<FenceObservation>): Readonly<FenceObservation> {
+  const pin = pinned(value); const observation = pin.observation;
+  fenceAssert(pin.owner.enrollment.policy && pin.owner.enrollment.scope && observation.policy && observation.scope, "invalid");
+  fenceAssert(observation.policy.control.mode === "v1" && observation.scope.control.mode === "v1", "frozen");
+  if (expected !== undefined) fenceAssert(fenceEqual(observation, fenceObservation(expected)), "stale");
+  return observation;
 }

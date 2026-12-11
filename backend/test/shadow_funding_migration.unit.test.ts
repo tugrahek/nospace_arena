@@ -1,3 +1,5 @@
+import { FinancialFence } from "../src/financial_fence.js";
+import { issueWriterEnrollment, installWriterEnrollment } from "../src/financial_writer_fence.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
@@ -44,7 +46,7 @@ async function memory(t: TestContext) {
     pause: null as null | { entered: () => void; wait: Promise<void> },
     sealDelay: 0, loseSealResponse: false, failQuarantine: false, confirmationFailure: "" as "" | "before" | "after" };
   t.mock.method(Date, "now", () => h.wall);
-  const snap = (ref: Ref) => ({ ref, id: ref.id, exists: store.has(ref.path), data: () => detached(store.get(ref.path)), readTime: time });
+  const snap = (ref: Ref) => ({ ref, id: ref.id, exists: store.has(ref.path), data: () => detached(store.get(ref.path)), readTime: time, updateTime: time });
   const deliver = async (refs: Ref[]) => {
     h.shadowCalls++; const docs = refs.map(snap); h.delivered += docs.reduce((n, d) => n + encodedBytes(d.data()), 0); h.pending = true;
     if (h.failure === "delivery") { h.failure = ""; throw new Error("synthetic SDK delivery failure"); }
@@ -61,27 +63,47 @@ async function memory(t: TestContext) {
       } }; return q;
   } });
   installTransactions(db, store, snap, h);
+  enrollMemory(db, user, store);
   const m = new ShadowFundingMigration(db, user, deployment, () => h.wall); const handle = await m.begin(id);
   const jobPath = `${m.namespace}/generations/${id}`;
   return { db, user, m, handle, h, store, start, job: () => detached(store.get(jobPath)) as MigrationJob,
     setJob: (j: MigrationJob) => store.set(jobPath, detached(j)) };
 }
 type Harness = Awaited<ReturnType<typeof memory>>;
+function enrollMemory(db: ReturnType<typeof createWalletDatabase>, user: Awaited<ReturnType<typeof principal>>, store: Map<string, unknown>): void {
+  const fence = new FinancialFence(db, user, deployment);
+  const enrollment = { policy: "1".repeat(64), scope: "2".repeat(64) };
+  for (const kind of ["policy", "scope"] as const) {
+    const control = { format: 1, kind, identity: fence[kind], registrationId: enrollment[kind],
+      policyRegistrationId: enrollment.policy, mode: "v1", epoch: 1, eligibilityVersion: 1 };
+    const sentinel = { format: 1, kind, identity: fence[kind], registrationId: enrollment[kind], policyRegistrationId: enrollment.policy };
+    store.set(fence.paths[kind === "policy" ? "policyControl" : "scopeControl"], control);
+    store.set(fence.paths[kind === "policy" ? "policyRegistration" : "scopeRegistration"], control);
+    store.set(fence.paths[kind === "policy" ? "policyEnrollment" : "scopeEnrollment"], sentinel);
+  }
+  installWriterEnrollment(db, issueWriterEnrollment(db, user, deployment, enrollment));
+}
+
 /** Fault injection happens at explicit IO boundaries, including commit-success/response-loss ambiguity. */
 function installTransactions(db: object, store: Map<string, unknown>, snap: (r: Ref) => unknown,
   h: { wall: number; financialCalls: number; step: number; finalDelay: number; sealAt: number; pending: boolean;
     failure: string; staged: number; chunkDelay: number; sealDelay: number; loseSealResponse: boolean;
     failQuarantine: boolean; confirmationFailure: string }): void {
   Object.assign(db, { runTransaction: async (action: (tx: never) => Promise<unknown>, options?: { readOnly?: boolean }) => {
-    if (options?.readOnly) { h.financialCalls++; h.wall += h.step;
-      return action({ getAll: async (...refs: Ref[]) => refs.map(snap), get: async () => ({ docs: [], size: 0, readTime: Timestamp.fromMillis(h.wall - h.financialCalls * h.step) }) } as never); }
+    if (options?.readOnly) {
+      let counted = false;
+      const financial = () => { if (!counted) { counted = true; h.financialCalls++; h.wall += h.step; } };
+      return action({ getAll: async (...refs: Ref[]) => {
+        if (refs.some((r) => r.path.startsWith("wallets/"))) financial(); return refs.map(snap);
+      }, get: async () => { financial(); return { docs: [], size: 0, readTime: Timestamp.fromMillis(h.wall - h.financialCalls * h.step) }; } } as never);
+    }
     const writes: [string, unknown][] = [];
     const result = await action({ getAll: async (...refs: Ref[]) => {
       const j = store.get(refs[1]!.path) as MigrationJob | undefined;
       if (h.sealAt && refs.length === 2 && j?.phase === "CAPTURING" && j.head && store.has(`${refs[1]!.path}/nodes/sources_0_0000`)) h.wall = h.sealAt;
       return refs.map(snap);
     }, set: (r: Ref, v: unknown) => writes.push([r.path, v]), create: (r: Ref, v: unknown) => writes.push([r.path, v]) } as never);
-    const j = writes.map(([, v]) => v as MigrationJob).find((v) => v.format === 1 && "phase" in v);
+    const j = writes.map(([, v]) => v as MigrationJob).find((v) => v.format === 2 && "phase" in v);
     const settlement = h.pending && j && !j.reservation;
     if (settlement && h.failure === "before settlement") { h.failure = ""; h.pending = false; throw new Error("synthetic accounting failure"); }
     persistFaults(store, writes, h);

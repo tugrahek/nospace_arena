@@ -1,3 +1,6 @@
+import { pinWriter, registeredWriterObservation, checkWriterDispatch } from "./financial_writer_fence.js";
+import type { WriterPin } from "./financial_writer_fence.js";
+import { FenceError, fenceObservation } from "./financial_fence_contracts.js";
 import { randomBytes } from "node:crypto";
 import { FieldPath } from "firebase-admin/firestore";
 import { performance } from "node:perf_hooks";
@@ -9,7 +12,7 @@ import { timestamp } from "./spending_contracts.js";
 import { buildFundingIndex, fundingIndexDigest, verifyFundingIndex } from "./funding_index.js";
 import { assertShadowEmulator, captureFundingSnapshot, checkCaptureWindow, startCaptureClock } from "./shadow_funding_snapshot.js";
 import type { CaptureClock } from "./shadow_funding_snapshot.js";
-import { FundingIndexError, INDEX_BUDGET, encodedBytes, indexCheck, nodeHash, opaque, sameIndex } from "./funding_index_contracts.js";
+import { FundingIndexError, INDEX_BUDGET, encodedBytes, indexCheck, nodeHash, opaque, sameIndex, migrationFinancial, migrationCandidate, publicationIdentity, MIGRATION_FENCE_READS, MIGRATION_FENCE_BYTES } from "./funding_index_contracts.js";
 import type { CaptureSeal, FundingIndex, FundingNode, IndexSnapshot, MigrationControl, MigrationJob, MigrationLease, NodeReference, InputSettlement } from "./funding_index_contracts.js";
 
 /** Closed job/control schemas keep corrupted durable budget or fencing metadata fail-closed. */
@@ -22,16 +25,24 @@ function controlShape(c: MigrationControl, scope: string): void {
   indexCheck(c.format === 1 && c.scope === scope && opaque(c.jobId) && opaque(c.owner));
   for (const n of [c.epoch, c.sequence, c.until]) indexCheck(Number.isSafeInteger(n) && n > 0);
   if (c.published) {
-    closed(c.published, ["id", "sequence", "readTime", "root", "authority", "trustedRoot", "freshness"]);
+    const extra = c.published.format === 2 ? ["format", "financial", "seal", "parent"] : [];
+    closed(c.published, ["id", "sequence", "readTime", "root", "authority", "trustedRoot", "freshness", ...extra]);
+    if (extra.length) {
+      const financial = fenceObservation(c.published.financial);
+      indexCheck(financial.policy && financial.scope && opaque(c.published.seal) &&
+        (c.published.parent === null || opaque(c.published.parent)));
+    }
     indexCheck(opaque(c.published.id) && opaque(c.published.root) && Number.isSafeInteger(c.published.sequence) &&
       c.published.sequence > 0 && c.published.sequence <= c.sequence && timestamp(c.published.readTime) &&
       c.published.authority === "none" && c.published.trustedRoot === false && c.published.freshness === "unclaimed");
   }
 }
-function jobShape(j: MigrationJob, scope: string, id: string): void {
+function jobShape(j: MigrationJob, scope: string, id: string, legacy = false): void {
+  indexCheck(j && (j.format === 2 || (legacy && j.format === 1)), "shadow-index-stale");
   closed(j, ["format", "scope", "id", "sequence", "epoch", "owner", "started", "phase", "reads", "writes", "bytes", "documents",
-    "readTime", "head", "plan", "sources", "active", "authority", "trustedRoot", "freshness", "reservation", "capture"]);
-  indexCheck(j.format === 1 && j.scope === scope && j.id === id && opaque(j.id) && opaque(j.owner));
+    "readTime", "head", "plan", "sources", "active", "authority", "trustedRoot", "freshness", "reservation", "capture", ...(j.format === 2 ? ["financial", "parent"] : [])]);
+  if (j.format === 2) migrationFinancial(j);
+  indexCheck(j.scope === scope && j.id === id && opaque(j.id) && opaque(j.owner));
   indexCheck(["CAPTURING", "SEALED", "VERIFIED", "PUBLISHED", "QUARANTINED"].includes(j.phase));
   for (const n of [j.sequence, j.epoch, j.started]) indexCheck(Number.isSafeInteger(n) && n > 0);
   for (const n of [j.reads, j.writes, j.bytes, j.documents]) indexCheck(Number.isSafeInteger(n) && n >= 0);
@@ -53,7 +64,7 @@ function captureRoot(j: MigrationJob): string {
 }
 function captureDigest(j: MigrationJob, content: Omit<NonNullable<CaptureSeal["confirmation"]>, "digest">): string {
   indexCheck(j.capture);
-  return shadowDigest(["nospace:shadow-capture-confirmation:v1", j.scope, j.id, j.readTime,
+  return shadowDigest(["nospace:shadow-capture-confirmation:v2", j.scope, j.id, j.readTime, j.financial, j.parent,
     j.capture.token, j.capture.epoch, j.capture.owner, content]);
 }
 /** A durable seal alone is never eligible. Only its live writer can observe a timely acknowledgement. */
@@ -96,15 +107,18 @@ export function assertMigrationFence(c: MigrationControl, j: MigrationJob, lease
   indexCheck(c.jobId === lease.id && j.id === lease.id && c.epoch === lease.epoch && j.epoch === lease.epoch &&
     c.owner === lease.owner && j.owner === lease.owner && c.until > now, "shadow-index-fenced");
 }
-interface Mutation { node?: FundingNode; publish?: boolean; reads?: number; bytes?: number; captureStarted?: CaptureClock }
+interface Mutation { node?: FundingNode; publish?: string; reads?: number; bytes?: number; captureStarted?: CaptureClock }
 function normalized(error: unknown): FundingIndexError {
   if (error instanceof FundingIndexError) return error;
+  if (error instanceof FenceError) return new FundingIndexError(error.code === "unavailable" ? "shadow-index-unavailable" :
+    error.code === "budget" ? "shadow-index-budget" : error.code === "invalid" || error.code === "corrupt" ? "shadow-index-invalid" : "shadow-index-stale");
   return new FundingIndexError(error instanceof Error && ["ShadowAuditError", "FundingError", "SpendingError"].includes(error.name)
     ? "shadow-index-invalid" : "shadow-index-unavailable");
 }
 /** Emulator-only, explicitly invoked shadow writer. Never invokes any financial mutation/provider. */
 export class ShadowFundingMigration {
   readonly namespace: string;
+  private readonly pins = new Map<string, Readonly<WriterPin>>();
   private readonly owner = randomBytes(32).toString("hex");
   private readonly scope: string;
   private readonly deployment: WalletDeployment;
@@ -123,28 +137,33 @@ export class ShadowFundingMigration {
   /** Allocate one monotonic generation sequence, or reclaim an expired lease without resetting any budget. */
   async begin(id: string): Promise<MigrationLease> {
     this.guard(); const ref = this.db.doc(this.namespace); const jobRef = this.db.doc(this.jobPath(id));
-    try { return await this.db.runTransaction(async (tx) => {
+    try {
+      const pin = await pinWriter(this.db, this.principal.uid, this.deployment.environment);
+      const financial = registeredWriterObservation(pin);
+      const lease = await this.db.runTransaction(async (tx) => {
       this.guard(); const [cDoc, jDoc] = await tx.getAll(ref, jobRef); const now = this.clock();
       const saved = cDoc!.data() as MigrationControl | undefined; if (saved) controlShape(saved, this.scope);
       indexCheck(!saved || saved.until <= now || (saved.owner === this.owner && saved.jobId === id), "shadow-index-fenced");
-      const prior = jDoc!.data() as MigrationJob | undefined; if (prior) this.validateJob(prior, id);
+      const prior = jDoc!.data() as MigrationJob | undefined;
+      if (prior) { this.validateJob(prior, id); registeredWriterObservation(pin, migrationFinancial(prior)); }
+      await checkWriterDispatch(tx, pin);
       indexCheck(!prior || (prior.phase !== "QUARANTINED" && prior.phase !== "PUBLISHED"), "shadow-index-stale");
       if (prior && prior.phase !== "CAPTURING") confirmedCapture(prior);
       indexCheck(!prior || !saved?.published || prior.sequence > saved.published.sequence, "shadow-index-stale");
       const epoch = (saved?.epoch ?? 0) + 1; const sequence = prior?.sequence ?? (saved?.sequence ?? 0) + 1;
       const c: MigrationControl = { format: 1, scope: this.scope, epoch, sequence: Math.max(sequence, saved?.sequence ?? 0),
         jobId: id, owner: this.owner, until: now + INDEX_BUDGET.leaseMs, published: saved?.published ?? null };
-      const j: MigrationJob = prior ? { ...prior, epoch, owner: this.owner } : { format: 1, scope: this.scope, id, sequence, epoch,
+      const j: MigrationJob = prior ? { ...prior, epoch, owner: this.owner } : { format: 2, financial, parent: publicationIdentity(saved?.published ?? null), scope: this.scope, id, sequence, epoch,
         owner: this.owner, started: now, phase: "CAPTURING", reads: 0, writes: 0, bytes: 0, documents: saved ? 1 : 2,
         readTime: null, head: null, plan: [], sources: null, active: null, authority: "none", trustedRoot: false, freshness: "unclaimed", reservation: null, capture: null };
       j.reservation = null; // Abandoned reservations remain charged across epoch changes.
-      j.reads += 2; j.writes += 2; j.bytes += encodedBytes(c) + encodedBytes(j) + 1024;
+      j.reads += 2 + 2 * MIGRATION_FENCE_READS; j.writes += 2; j.bytes += encodedBytes(c) + encodedBytes(j) + 1024 + 2 * MIGRATION_FENCE_BYTES;
       checkMigrationBudget(j, now); checkWorkBudget(j); controlShape(c, this.scope); jobShape(j, this.scope, id);
-      this.guard(); tx.set(ref, c); tx.set(jobRef, j); return Object.freeze({ id, epoch, owner: this.owner });
-    }, { maxAttempts: 1 }); } catch (error) { return this.safe(error); }
+      indexCheck(this.clock() < c.until, "shadow-index-fenced"); this.guard(); tx.set(ref, c); tx.set(jobRef, j); return Object.freeze({ id, epoch, owner: this.owner });
+    }, { maxAttempts: 1 }); this.pins.set(id, pin); return lease; } catch (error) { return this.safe(error); }
   }
   private async mutate(lease: MigrationLease, change: (j: MigrationJob, c: MigrationControl) => Mutation,
-    target?: NodeReference): Promise<MigrationJob> {
+    target?: NodeReference, qualified = false): Promise<MigrationJob> {
     this.guard(); const cRef = this.db.doc(this.namespace); const jRef = this.db.doc(this.jobPath(lease.id));
     const nRef = target ? this.db.doc(`${jRef.path}/nodes/${target.id}`) : null;
     try { const result = await this.db.runTransaction(async (tx) => {
@@ -152,6 +171,9 @@ export class ShadowFundingMigration {
       const c = docs[0]!.data() as MigrationControl; const j = docs[1]!.data() as MigrationJob;
       controlShape(c, this.scope); this.validateJob(j, lease.id); const now = this.clock(); const deadline = c.until;
       assertMigrationFence(c, j, lease, now); checkMigrationBudget(j, now);
+      const pin = this.pins.get(lease.id); indexCheck(pin, "shadow-index-fenced");
+      registeredWriterObservation(pin, migrationFinancial(j));
+      const previousPhase = j.phase; const confirmed = !!j.capture?.confirmation;
       indexCheck(j.phase !== "QUARANTINED", "shadow-index-conflict"); const action = change(j, c);
       let conflict = false; let create = false;
       if (action.node && target) {
@@ -159,11 +181,14 @@ export class ShadowFundingMigration {
         const previous = docs[2]!.data(); conflict = previous !== undefined && !sameIndex(previous, action.node); create = previous === undefined;
         if (conflict) j.phase = "QUARANTINED";
       }
-      if (action.publish) this.publication(c, j);
-      j.reads += docs.length + (action.reads ?? 0); j.writes += 2 + (create ? 1 : 0); j.documents += create ? 1 : 0;
+      const check = qualified || !!action.publish || (j.phase === "SEALED" && previousPhase === "CAPTURING") ||
+        (j.phase === "VERIFIED" && previousPhase !== "VERIFIED") || (!!j.capture?.confirmation && !confirmed);
+      if (check) await checkWriterDispatch(tx, pin);
+      if (action.publish) this.publication(c, j, action.publish);
+      j.reads += (check ? MIGRATION_FENCE_READS : 0) + docs.length + (action.reads ?? 0); j.writes += 2 + (create ? 1 : 0); j.documents += create ? 1 : 0;
       c.until = now + INDEX_BUDGET.leaseMs;
       const bytes = encodedBytes(c) + encodedBytes(j) + (create ? encodedBytes(action.node) : 0) + 1024;
-      indexCheck(bytes <= INDEX_BUDGET.requestBytes, "shadow-index-budget"); j.bytes += bytes + (action.bytes ?? 0);
+      indexCheck(bytes <= INDEX_BUDGET.requestBytes, "shadow-index-budget"); j.bytes += bytes + (action.bytes ?? 0) + (check ? MIGRATION_FENCE_BYTES : 0);
       checkMigrationBudget(j, now); if (j.phase !== "QUARANTINED") checkWorkBudget(j);
       jobShape(j, this.scope, lease.id); controlShape(c, this.scope);
       assertMigrationFence(c, j, lease, this.clock()); indexCheck(this.clock() < deadline, "shadow-index-fenced"); this.guard();
@@ -173,21 +198,24 @@ export class ShadowFundingMigration {
     }, { maxAttempts: 1 }); indexCheck(!result.conflict, "shadow-index-conflict"); return result.j;
     } catch (error) { return this.safe(error); }
   }
-  private validateJob(j: MigrationJob, id: string): void {
-    jobShape(j, this.scope, id);
+  private validateJob(j: MigrationJob, id: string, legacy = false): void {
+    jobShape(j, this.scope, id, legacy);
     indexCheck(!j.head || (j.head.checkpoint.uid === this.principal.uid && j.head.checkpoint.environment === "test" && timestamp(j.head.readTime)));
   }
-  private publication(c: MigrationControl, j: MigrationJob): void {
-    confirmedCapture(j);
+  private publication(c: MigrationControl, j: MigrationJob, candidate: string): void {
+    indexCheck(migrationCandidate(j) === candidate, "shadow-index-conflict"); confirmedCapture(j);
     indexCheck((j.phase === "VERIFIED" || j.phase === "PUBLISHED") && j.head && j.sources && j.active);
     const root = fundingIndexDigest({ head: j.head, sources: j.sources, active: j.active, nodes: new Map() });
     const p = c.published;
     indexCheck(!p || (p.sequence <= j.sequence && p.readTime.valueOf() <= j.head.readTime.valueOf()), "shadow-index-stale");
     indexCheck(!p || p.sequence !== j.sequence || (p.id === j.id && p.root === root), "shadow-index-conflict");
-    j.phase = "PUBLISHED"; c.published = { id: j.id, sequence: j.sequence, readTime: j.head.readTime, root,
-      authority: "none", trustedRoot: false, freshness: "unclaimed" };
+    const published = { format: 2 as const, financial: migrationFinancial(j), seal: j.capture!.confirmation!.digest,
+      parent: j.parent!, id: j.id, sequence: j.sequence, readTime: j.head.readTime, root,
+      authority: "none" as const, trustedRoot: false as const, freshness: "unclaimed" as const };
+    indexCheck(p?.id === j.id ? sameIndex(p, published) : publicationIdentity(p) === j.parent, "shadow-index-stale");
+    j.phase = "PUBLISHED"; c.published = published;
   }
-  private state(lease: MigrationLease): Promise<MigrationJob> { return this.mutate(lease, () => ({})); }
+  private state(lease: MigrationLease): Promise<MigrationJob> { return this.mutate(lease, () => ({}), undefined, true); }
   /** One unsettled reservation blocks further input until an explicit fenced epoch reclaim. */
   private async prepay(lease: MigrationLease, reads: number): Promise<{ token: string; bytes: number }> {
     const held = { token: randomBytes(32).toString("hex"), bytes: reads * INDEX_BUDGET.documentBytes };
@@ -239,11 +267,17 @@ export class ShadowFundingMigration {
   }
   /** Capture can be retried only at its durable readTime. Partial source chunks never become a new snapshot. */
   async capture(lease: MigrationLease, steps: number = INDEX_BUDGET.documents): Promise<MigrationJob> {
-    const started = startCaptureClock(); this.steps(steps); const initial = await this.state(lease);
-    if (initial.phase !== "CAPTURING") { confirmedCapture(initial); return initial; }
+    const started = startCaptureClock(); this.steps(steps);
     try {
+      const initial = await this.state(lease);
+      if (initial.phase !== "CAPTURING") { confirmedCapture(initial); return initial; }
       checkCaptureWindow(started, initial.readTime);
       const snapshot = await captureFundingSnapshot(this.db, this.principal, this.deployment, initial.readTime, {
+        check: async (tx) => {
+          const pin = this.pins.get(lease.id); indexCheck(pin, "shadow-index-fenced");
+          try { registeredWriterObservation(pin, migrationFinancial(initial)); await checkWriterDispatch(tx, pin); }
+          catch (error) { this.safe(error); }
+        },
         reserve: async (reads, bytes, token, previous) => { await this.reserve(lease, reads, bytes, token, previous); },
         pin: async (time) => { await this.captureWrite(lease, started, (j) => { indexCheck(!j.readTime || sameIndex(j.readTime, time)); j.readTime = time; return {}; }); },
       });
@@ -271,7 +305,7 @@ export class ShadowFundingMigration {
   async inspect(id: string): Promise<MigrationJob> {
     this.guard();
     try { const j = (await this.db.doc(this.jobPath(id)).get()).data() as MigrationJob;
-      this.validateJob(j, id); return j;
+      this.validateJob(j, id, true); return j;
     } catch (error) { return this.safe(error); }
   }
   private async sourceSnapshot(lease: MigrationLease, j: MigrationJob): Promise<IndexSnapshot> {
@@ -310,8 +344,9 @@ export class ShadowFundingMigration {
   }
   /** Sealed source pages survive snapshot expiry; exact source binding is checked before building/verification. */
   async build(lease: MigrationLease, steps: number = INDEX_BUDGET.documents): Promise<MigrationJob> {
-    this.steps(steps); const j = await this.state(lease);
+    this.steps(steps);
     try {
+      const j = await this.state(lease);
       confirmedCapture(j); if (j.phase === "VERIFIED" || j.phase === "PUBLISHED") return j;
       indexCheck(j.phase === "SEALED");
       const snapshot = await this.sourceSnapshot(lease, j); const expected = buildFundingIndex(snapshot);
@@ -324,11 +359,11 @@ export class ShadowFundingMigration {
   }
   /** Publication is monotonic and fenced; repeated publication of the same verified content is idempotent. */
   async publish(lease: MigrationLease): Promise<MigrationJob> {
-    const j = await this.state(lease);
     try {
+      const j = await this.state(lease);
       confirmedCapture(j); indexCheck(j.phase === "VERIFIED" || j.phase === "PUBLISHED");
       const snapshot = await this.sourceSnapshot(lease, j); verifyFundingIndex(snapshot, await this.stored(lease, j));
-      return this.mutate(lease, () => ({ publish: true }));
+      return this.mutate(lease, () => ({ publish: migrationCandidate(j) }));
     } catch (error) { return this.quarantine(lease, error); }
   }
 }

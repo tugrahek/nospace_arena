@@ -1,3 +1,5 @@
+import { FENCE_LIMIT, fenceObservation } from "./financial_fence_contracts.js";
+import type { FenceObservation } from "./financial_fence_contracts.js";
 import { createHash } from "node:crypto";
 import type { Timestamp } from "firebase-admin/firestore";
 import type { FundingLot } from "./models.js";
@@ -38,6 +40,7 @@ export interface MembershipProof { kind: IndexKind; leaf: FundingNode; parents: 
 export type MigrationPhase = "CAPTURING" | "SEALED" | "VERIFIED" | "PUBLISHED" | "QUARANTINED";
 export interface MigrationLease { readonly id: string; readonly owner: string; readonly epoch: number }
 export interface PublishedIndex {
+  format?: 2; financial?: Readonly<FenceObservation>; seal?: string; parent?: string | null;
   id: string; sequence: number; readTime: Timestamp; root: string; authority: "none"; trustedRoot: false; freshness: "unclaimed";
 }
 export interface MigrationControl {
@@ -50,7 +53,8 @@ export interface CaptureSeal {
   confirmation: { startedAt: number; observedAt: number; elapsedMs: number; root: string; digest: string } | null;
 }
 export interface MigrationJob {
-  format: 1; scope: string; id: string; sequence: number; epoch: number; owner: string; started: number;
+  financial?: Readonly<FenceObservation>; parent?: string | null;
+  format: 1 | 2; scope: string; id: string; sequence: number; epoch: number; owner: string; started: number;
   phase: MigrationPhase; reads: number; writes: number; bytes: number; documents: number;
   readTime: Timestamp | null; head: SnapshotHead | null; plan: readonly NodeReference[];
   sources: NodeSummary | null; active: NodeSummary | null;
@@ -100,4 +104,22 @@ export function sourceLots(documents: readonly ShadowDocument[]): readonly Fundi
   return Object.freeze(documents.map((d) => {
     validateFundingLot(d.data); indexCheck(d.id === d.data.purchaseId); return d.data;
   }).sort(compareFundingLots));
+}
+
+/** Six foundation documents, each bounded by the existing foundation cap. Conservative charge, not wire billing. */
+export const MIGRATION_FENCE_READS = 6;
+export const MIGRATION_FENCE_BYTES = MIGRATION_FENCE_READS * FENCE_LIMIT.documentBytes;
+/** Closed validated evidence; a registered installed capability is still required at every service entry. */
+export function migrationFinancial(j: MigrationJob): Readonly<FenceObservation> {
+  indexCheck(j.format === 2 && (j.parent === null || opaque(j.parent)), "shadow-index-stale");
+  const c = fenceObservation(j.financial); indexCheck(c.policy && c.scope);
+  indexCheck(c.policy.control.mode === "v1" && c.scope.control.mode === "v1"); return c;
+}
+/** Fixed-size parent commitment never recursively embeds previous generations. */
+export const publicationIdentity = (p: PublishedIndex | null): string | null => p === null ? null : shadowDigest(["nospace:shadow-publication:v2", p]);
+/** Identity of the exact externally validated candidate; mutable work counters/lease renewal are excluded. */
+export function migrationCandidate(j: MigrationJob): string {
+  migrationFinancial(j);
+  return shadowDigest(["nospace:shadow-candidate:v2", j.scope, j.id, j.sequence, j.readTime,
+    j.head, j.sources, j.active, j.plan, j.capture, j.financial, j.parent]);
 }

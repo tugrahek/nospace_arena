@@ -452,3 +452,74 @@ Final targeted evidence is26 model+28 emulator CURRENT PASS;875 unaffected retai
 (101 fingerprint-identical tree/oracle/scale,774 prior) yield929 unique identities, exactly four beyond
 the original925 inventory. No new full-suite or million-source rerun is claimed. All24 cutover
 obligations remain OPEN; V1 stays authoritative and authority/trust/cutover flags remain disabled.
+
+### Step 34F.1b.4c.4: registered shadow migration fencing (emulator only)
+
+New migration jobs use format2 and require the existing installed, registered DB/UID/environment
+writer enrollment. Unknown, never-enrolled and policy-only profiles cannot start this flow. The
+adapter exports evidence from an opaque pin; it never imports JSON as a trusted capability.
+Each job retains its creation observation C: both complete policy/scope controls, registration IDs,
+epochs, eligibilityVersion and SDK commit revisions. A new trusted pin on lease recovery must
+equal C completely. It cannot refresh C, readTime, original start time or accumulated reservations.
+Migration owner/lease epochs remain separate from financial epochs. Restart still requires trusted
+server composition to restore the expected enrollment; no production issuer or recovery manifest
+is supplied here.
+
+The initial wallet/entitlement read and C validation share one read-only transaction. Subsequent
+financial pages retain the same audited readTime, including resumed captures. The first group
+prepays eight reads rather than two; the six extra metadata slots remain conservatively charged
+and cannot be refunded as unused financial document bytes. SDK failures retain all uncertain
+prepayments. Fixed readTime, original sources, full audit and existing immutable index algorithms
+remain unchanged. Later financial writes do not corrupt that historical observation.
+
+Live C is checked in the transaction for begin/reclaim, capture/build/publish entry, SEALED,
+confirmation, VERIFIED and publication. Intermediate node, reservation, accounting and lease
+writes are shadow persistence, not financial mutations: no writer receipt, no prepare/apply and
+no financial eligibilityVersion advancement. Such work may finish after financial invalidation;
+it cannot qualify or publish because the next qualifying transition requires unchanged live C.
+Quarantine only narrows a job under its existing migration lease; failed quarantine is never an
+eligibility mechanism. There is no deletion, repair, automatic requalification or fresh-pin retry.
+
+Seal acknowledgement must still be observed inside the original 45-second capture window.
+A durable SEALED record without the original writer's timely acknowledgement cannot manufacture
+confirmation on replay, restart or ownership takeover. The version2 confirmation commitment binds
+C and the fixed-size historical parent commitment as well as the original scope, job, readTime,
+nonce, sealing owner/epoch, root and timing proof. A durable timely confirmation survives its own
+lost response and can be reused only while its immutable C remains current.
+
+After full source/tree verification outside the final transaction, publication commits the exact
+candidate identity (scope/job/sequence/readTime/head/source+active summaries/plan/seal/C/parent).
+The final transaction rereads control and job, verifies the exact validated candidate, live C,
+expected parent, original lease after awaited reads, confirmed capture and monotonic ordering;
+it writes job phase and pointer together. Registered transactions use maxAttempts1. A financial
+writer committed first makes C stale and publication aborts. A later financial writer advances
+the watermark and leaves the earlier pointer historical. Pointer replay cannot refresh C.
+An identical publication still performs existing shadow accounting/lease writes; it is not a new
+financial effect. Lost publication ACK is inspected from durable metadata, not inferred absent.
+
+Format1 jobs are inspect-only and cannot be upgraded, resumed, sealed, verified or published.
+Existing legacy pointers may remain historical parents of an explicitly new format2 job; original
+jobs/nodes are preserved. A new pointer includes format2/C/seal/parent and remains authority:none,
+trustedRoot:false, freshness:unclaimed. Metadata is never a current eligibility proof by itself.
+
+Publication assumes immutable nodes through this service plus the existing owner fence. It does
+not synchronize arbitrary privileged node rewrites with the external verification or authenticate
+coherent rollback. It does not initialize Persistent V2, bridge its independent empty-origin model,
+activate migration, establish independent trust, authorize a consumer or supply provider/DB atomicity.
+Any future authoritative use requires an approved current-state protocol and all production gates.
+
+All shadow limits remain: 64R/4W transaction envelope, 32KiB documents, conservative 1MiB write
+request envelope, 50,000R/4096W/32MiB/512 documents per job, 2048 sources, fanout/page32,
+45s capture, 15min original job age, 30s lease and terminal reserve4R/2W/128KiB. Every successful
+pin acquisition is charged6R and six bounded foundation document allowances in begin/reclaim;
+its transaction checks add6R with the same conservative allowance. Qualifying transitions cost
+8R/2W; intermediate metadata2R/2W, node creation3R/3W. The first financial group costs8R/0W.
+These are logical reservations, not failed-SDK billing or wire/index/production contention bounds.
+Persistent V2 retains its separate96R/48W,16KiB document,256KiB proof/320 descriptors and1MiB
+combined read/write+path envelope. Existing exact-boundary/+1 rejection and all assertions remain.
+
+V1 remains authoritative; financial_equivalence UNPROVEN, all24_obligations OPEN, trustedRoot and
+cutoverEligible false. Emulator fencing does not discharge production bootstrap, writer/IAM/legacy
+closure, refund/debt/revocation/catalog/operator integration, independent anchors/key lifecycle,
+equivocation/recovery, provider reconciliation, capacity, manual/device/E2E or release obligations.
+Historical CAPTURE-2048-DEADLINE root cause remains UNDETERMINED; no new causal claim is made.

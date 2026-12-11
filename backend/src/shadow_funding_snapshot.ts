@@ -15,6 +15,7 @@ import type { IndexSnapshot, InputSettlement } from "./funding_index_contracts.j
 export interface SnapshotCharges {
   reserve(reads: number, bytes: number, token?: string, previous?: InputSettlement): Promise<void>;
   pin(time: Timestamp): Promise<void>;
+  check?(tx: Transaction): Promise<void>;
 }
 /** Fail closed on both environment and the installed SDK's resolved transport settings. */
 export function assertShadowEmulator(db: Firestore, principal: WalletPrincipal, deployment: WalletDeployment): void {
@@ -44,22 +45,29 @@ function convert(d: FirebaseFirestore.DocumentSnapshot): ShadowDocument {
 }
 interface CaptureSession {
   db: Firestore; principal: WalletPrincipal; deployment: WalletDeployment; time: Timestamp | null;
-  charges: SnapshotCharges; lots: ShadowDocument[]; started: CaptureClock;
+  charges: SnapshotCharges; anchored: boolean; metadata: number; lots: ShadowDocument[]; started: CaptureClock;
   pending: { token: string; bytes: number } | null; settled: InputSettlement | undefined;
 }
 async function readAt<T>(s: CaptureSession, reads: number, action: (tx: Transaction) => Promise<T>): Promise<T> {
   assertShadowEmulator(s.db, s.principal, s.deployment);
   indexCheck(reads > 0 && reads <= INDEX_BUDGET.page, "shadow-index-budget");
   checkCaptureWindow(s.started, s.time);
+  const anchor = !s.anchored && s.charges.check !== undefined;
+  const metadataReads = anchor ? 6 : 0; reads += metadataReads;
+  indexCheck(reads <= INDEX_BUDGET.page, "shadow-index-budget");
   const token = randomBytes(32).toString("hex"); const bytes = reads * INDEX_BUDGET.documentBytes;
   await s.charges.reserve(reads, bytes, token, s.settled); s.pending = { token, bytes }; s.settled = undefined;
   checkCaptureWindow(s.started, s.time);
   const options = s.time ? { readOnly: true as const, readTime: s.time } : { readOnly: true as const };
-  const result = await s.db.runTransaction(action, options);
+  const result = await s.db.runTransaction(async (tx) => {
+    if (anchor) await s.charges.check!(tx);
+    return action(tx);
+  }, options);
+  s.anchored = true; s.metadata = metadataReads * INDEX_BUDGET.documentBytes;
   checkCaptureWindow(s.started, s.time); return result;
 }
 async function account(s: CaptureSession, documents: readonly ShadowDocument[]): Promise<void> {
-  let bytes = 0;
+  let bytes = s.metadata;
   for (const d of documents) {
     const size = encodedBytes(d.data === undefined ? ["missing"] : ["present", d.data]);
     indexCheck(size <= INDEX_BUDGET.documentBytes, "shadow-index-budget"); bytes += size;
@@ -103,7 +111,7 @@ async function page(s: CaptureSession, kind: ShadowKind, after: string | null, l
 export async function captureFundingSnapshot(db: Firestore, principal: WalletPrincipal, deployment: WalletDeployment,
   time: Timestamp | null, charges: SnapshotCharges): Promise<IndexSnapshot> {
   assertShadowEmulator(db, principal, deployment);
-  const s: CaptureSession = { db, principal, deployment, time, charges, lots: [], started: startCaptureClock(), pending: null, settled: undefined };
+  const s: CaptureSession = { db, principal, deployment, time, charges, anchored: false, metadata: 0, lots: [], started: startCaptureClock(), pending: null, settled: undefined };
   const inner = reader(s); let readerFailure: unknown;
   const observe = async <T>(action: () => Promise<T>): Promise<T> => {
     try { return await action(); } catch (error) { readerFailure = error; throw error; }
