@@ -1,3 +1,4 @@
+import { issueWorkerTarget } from "../src/financial_writer_fence.js";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
@@ -131,7 +132,9 @@ test("shadow emulator concurrent credit/spend/review cannot make a historical ro
     sku: "coins_500", quantity: 1, environment: "test", accountBinding: "synthetic-binding", purchaseState: "purchased",
     verifiedAt: Timestamp.now(), acknowledgementDeadlineAt: Timestamp.fromMillis(Date.now() + 3600000) });
   await new PaidUnlockService(db, deployment).purchase(await principal(), request());
-  const worker = new ConsumptionOutboxStore(db, deployment, () => Timestamp.fromMillis(Date.now())); const work = await worker.claim(ids[0]!);
+  const target = issueWorkerTarget(db, await principal(), deployment, ids[0]!);
+  const worker = new ConsumptionOutboxStore(db, deployment, () => Timestamp.fromMillis(Date.now()), () => 0,
+    (job) => job === ids[0] ? target : undefined); const work = await worker.claim(ids[0]!);
   assert.ok(work); assert.equal(await worker.finish(work, "review_required"), true);
   const before = await financeSnapshot(db); await m.build(lease); const result = await m.publish(lease);
   assert.equal(result.head!.checkpoint.walletVersion, version); assert.equal(result.freshness, "unclaimed");

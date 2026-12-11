@@ -1,18 +1,21 @@
+import { issueWorkerTarget } from "../src/financial_writer_fence.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, beforeEach, test } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
 import { ConsumptionOutboxStore, LEASE_MS, MAX_ATTEMPTS, MAX_RECONCILIATION_ATTEMPTS } from "../src/consumption_outbox.js";
-import { clearEmulator, deployment, emulatorDatabase } from "./verification-fixtures.js";
+import { clearEmulator, deployment, emulatorDatabase, principal } from "./verification-fixtures.js";
 
 const db = emulatorDatabase();
 const id = "a".repeat(64);
 const ref = db.doc(`consumptionOutbox/${id}`);
 let now: number;
-beforeEach(async () => { await clearEmulator(); now = Date.now(); });
+let target: ReturnType<typeof issueWorkerTarget>;
+const targets = (job: string) => job === id ? target : undefined;
+beforeEach(async () => { await clearEmulator(); now = Date.now(); target = issueWorkerTarget(db, await principal(), deployment, id); });
 after(() => db.terminate());
 const clock = () => Timestamp.fromMillis(now);
-const store = (jitter = 0) => new ConsumptionOutboxStore(db, deployment, clock, () => jitter);
+const store = (jitter = 0) => new ConsumptionOutboxStore(db, deployment, clock, () => jitter, targets);
 async function seed(fields: Record<string, unknown> = {}) {
   await ref.create({ purchaseId: id, uid: "owner-a", state: "pending", attempts: 0,
     nextAttemptAt: clock(), acknowledgementDeadlineAt: Timestamp.fromMillis(now + 3_600_000), ...fields });

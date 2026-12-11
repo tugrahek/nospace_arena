@@ -374,3 +374,86 @@ unchanged; prior controlled passes do not establish causation or production SLOs
 V1 remains authoritative; financial equivalence is UNPROVEN, all24 obligations
 remain OPEN, trustedRoot/cutoverEligible remain false. Real purchases, production
 migration and cutover retain all existing release gates.
+
+## Worker fencing: emulator-only integration
+
+Worker claim, retry, consumed and review transitions participate in the existing
+financial writer fence. They do not debit wallets: leases authorize possible
+irreversible provider work, and terminal/retry records change eligibility and
+migration evidence. All business reads precede one preparation; the outbox write,
+paired scope controls and receipt commit atomically. Registered transactions use
+`maxAttempts:1`; explicitly never-enrolled scopes retain SDK five-attempt behavior.
+SDK callback attempts, committed claims and provider requests are different counts.
+
+Four domain-separated identities reuse the existing writer receipt derivation:
+`worker-claim` uses SHA-256(JSON([purchaseId,nextGeneration])); `worker-retry`
+uses SHA-256(JSON([purchaseId,leaseGeneration])); `worker-consumed` and
+`worker-review` each use purchaseId in their separate domains. Claim quarantine
+and terminal review share the latter identity. No raw purchase token or lease
+token is placed in these keys. A receipt never permits reconstructing a missing
+business transition. Genuine terminal/missing/active/future no-ops inspect the
+existing fence without writes or eligibilityVersion advancement.
+
+Trusted target capabilities are issued only by synthetic server composition from
+a verified principal and the exact installed DB/UID/environment enrollment.
+Purchase/outbox UID fields never establish target authority. Forged, foreign,
+unknown or remapped targets cannot authorize writes or provider calls; registered
+absence never becomes legacy enrollment. Job ownership is immutable for the DB
+instance lifetime. Batch selection is advisory: one sequential invocation visits
+at most its requested 1..100 IDs; unknown jobs are non-mutating skips, with no
+internal retry loop. A page dominated by unknown jobs can delay known jobs.
+Process-local enrollment/target maps must be explicitly restored by trusted
+composition after restart. This slice provides no production issuer, persistent
+target manifest, scheduler, IAM policy, operator requeue or production activation.
+
+The claim pin authorizes exactly one claim successor. A new execution pin is
+accepted only with the unchanged policy revision and exact expected successor
+scope control, including epoch, enrollment and eligibilityVersion. Before KMS or
+provider access, the existing integrity read additionally proves that the outbox
+revision equals the successor scope-pair commit revision. This detects controls
+changed then restored during the claim-to-execution gap, without another read.
+The continuation is retained only after the claim transaction resolves
+successfully; a callback result from an aborted or lost-ACK claim grants no lease.
+
+That same execution pin spans initial integrity validation, KMS, every V2 GET,
+the consume POST, ambiguity reconciliation and settlement. Dispatch uses the
+existing six-read exact-CAS/V1 check rather than historical inspect. Clock/lease
+checks occur after fence reads and immediately before provider dispatch; POST
+retains its no-await final deadline gate. Claims reclassify normal/reconciliation
+status using the clock after fence reads. Lease duration, 30-second call budget,
+31-second lease margin, original completion windows, backoff and exact 8+3 policy
+are unchanged. An active third reconciliation lease retains its authority.
+
+Stale/frozen execution never acquires a replacement pin or writes automatic
+cleanup/review around the gate. It stops without claiming durable settlement.
+After an authorized thaw and lease expiry, a later claim may acquire fresh pins
+and use the existing authoritative V2 reconciliation within the remaining budget.
+Eight normal attempts exhausted means GET-only reconciliation; three exhausted
+reconciliation claims mean bounded review, with no provider call. Counter
+exhaustion may block settlement even after an authorized claim; there is no
+counter reset, reserved headroom guarantee or frozen administrative bypass.
+
+KMS and provider calls remain outside transactions. A started request cannot be
+cancelled by a later freeze, lease transition or process pause. Provider success,
+uncertain provider outcome, pre-commit abort, durable lost ACK and durable local
+settlement are separate facts. Failed POSTs still require V2 reconciliation;
+neither exactly-once external execution nor provider/database atomicity is claimed.
+Independent monotonic anchors, production drain/IAM/provider/refund guarantees and
+all other release gates remain OPEN.
+
+Logical verification budgets (business transactions, pin acquisition separate):
+claim/quarantine `8R/4W`; known-scope no-op `7R/0W`; initial snapshot `15R/0W`;
+dispatch snapshot `16R/0W`; retry/review finish `8R/4W`; consumed finish `17R/4W`.
+Each of the claim and execution pins costs `6R/0W`. Registered normal success
+is `84R/8W/7 transactions`; V2 already consumed `68R/8W/6`; ambiguous POST
+reconciled consumed `100R/8W/8`, otherwise retry/review `91R/8W/8`.
+R counts point-reference units plus query invocations. SDK methods, returned and
+missing documents, canonical JSON/path bytes, staged writes and durable commits
+are measured separately; they are not wire bytes, billing or production SLOs.
+Shared policy reads and scope writes add contention and consume the existing
+lease budget. Shadow Migration Fencing remains a separate future slice.
+
+V1 remains authoritative, financial_equivalence UNPROVEN, all24_obligations OPEN,
+trustedRoot false and cutoverEligible false. Existing real-purchase and cutover
+restrictions remain unchanged. Historical capture deadline failures retain root
+cause UNDETERMINED; the original 45-second deadline is unchanged.

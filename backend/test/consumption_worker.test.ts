@@ -1,3 +1,4 @@
+import { issueWorkerTarget } from "../src/financial_writer_fence.js";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
@@ -7,16 +8,18 @@ import { PlayClient } from "../src/play_client.js";
 import { PurchaseCreditService } from "../src/purchase_credit_service.js";
 import { VerificationError } from "../src/verification_contracts.js";
 import { auth, clearEmulator, deployment, emulatorDatabase, fakePlay, newIntent, playResponse,
-  syntheticToken, testKeys, tokenContext } from "./verification-fixtures.js";
+  syntheticToken, testKeys, tokenContext, principal } from "./verification-fixtures.js";
 
 const db = emulatorDatabase();
 const id = tokenContext().purchaseId;
 const outbox = db.doc(`consumptionOutbox/${id}`);
 let now: number;
-beforeEach(async () => { await clearEmulator(); now = Date.now(); });
+let target: ReturnType<typeof issueWorkerTarget>;
+const targets = (job: string) => job === id ? target : undefined;
+beforeEach(async () => { await clearEmulator(); now = Date.now(); target = issueWorkerTarget(db, await principal(), deployment, id); });
 after(() => db.terminate());
 const clock = () => Timestamp.fromMillis(now);
-const store = () => new ConsumptionOutboxStore(db, deployment, clock, () => 0);
+const store = () => new ConsumptionOutboxStore(db, deployment, clock, () => 0, targets);
 
 async function setup() {
   const intent = await newIntent(db); const raw = playResponse(intent); const keys = testKeys();
@@ -33,7 +36,7 @@ async function setup() {
       if (options.method === "GET") { gets++; return onGet ? await onGet() : structuredClone(raw); }
       posts++; return onPost();
     } }, 100);
-  const worker = (client = play()) => new ConsumptionWorker(db, deployment, client, keys, clock, () => 0);
+  const worker = (client = play()) => new ConsumptionWorker(db, deployment, client, keys, clock, () => 0, targets);
   return { intent, raw, offer, keys, play, worker, consumed, counts: () => ({ gets, posts }) };
 }
 
@@ -166,7 +169,7 @@ test("slow KMS exhausting lease prevents any new Google dispatch", async () => {
   const f = await setup(); const keys = { ...f.keys, async unwrap(bytes: Uint8Array, version: string) {
     now += LEASE_MS; return f.keys.unwrap(bytes, version);
   } };
-  assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock)), "stale");
+  assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock, () => 0, targets)), "stale");
   assert.deepEqual(f.counts(), { gets: 0, posts: 0 });
 });
 
@@ -263,7 +266,7 @@ test("critical state change during V2 is rechecked before POST", async () => {
 test("KMS errors never leak token/credential details or start Play calls", async () => {
   const f = await setup();
   const keys = { ...f.keys, async unwrap(): Promise<Uint8Array> { throw new Error(syntheticToken + "PRIVATE-authorization"); } };
-  assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock)), "review_required");
+  assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock, () => 0, targets)), "review_required");
   assert.equal(JSON.stringify((await outbox.get()).data()).includes("PRIVATE"), false);
   assert.deepEqual(f.counts(), { gets: 0, posts: 0 });
 });
@@ -301,11 +304,11 @@ test("POST errors cannot imply consumed: invalid/auth/already-owned-like errors 
 
 test("accepted POST followed by a failed local transaction remains recoverable after crash", async () => {
   const f = await setup(); const original = db.runTransaction.bind(db);
-  let rejectWrites = false;
+  let rejectWrites = false; let businessReached = 0;
   // Keep the real Firestore transaction; abort its callback after queued writes.
   db.runTransaction = ((body: (tx: any) => Promise<unknown>, options: any) => original(async (tx) => {
     const result = await body(tx);
-    if (rejectWrites && !options?.readOnly) throw new Error(syntheticToken + "PRIVATE-commit-error");
+    if (rejectWrites && !options?.readOnly) { businessReached++; throw new Error(syntheticToken + "PRIVATE-commit-error"); }
     return result;
   }, options)) as typeof db.runTransaction;
   try {
@@ -314,6 +317,7 @@ test("accepted POST followed by a failed local transaction remains recoverable a
       assert.ok(error instanceof VerificationError); assert.equal(error.code, "review-required");
       assert.equal(error.stack?.includes(syntheticToken), false); return true;
     });
+    assert.ok(businessReached > 0);
     assert.equal((await outbox.get()).data()!.state, "pending");
   } finally { db.runTransaction = original; }
   now += LEASE_MS;
@@ -344,7 +348,7 @@ test("repeated crashed reconciliation leases exhaust durable budget with zero su
     kmsCalls++; return f.keys.unwrap(bytes, version);
   } };
   for (let restart = 0; restart < 3; restart++) {
-    const worker = new ConsumptionWorker(db, deployment, f.play(), keys, clock);
+    const worker = new ConsumptionWorker(db, deployment, f.play(), keys, clock, () => 0, targets);
     assert.equal(await run(worker), "skipped");
   }
   assert.equal((await outbox.get()).data()!.state, "review_required");
@@ -371,7 +375,7 @@ test("exhausted/invalid counters stop before KMS or Google, legacy counter start
   } };
   for (const counter of [3, -1, "0", null, [0]]) {
     await outbox.update({ state: "pending", nextAttemptAt: clock(), reconciliationAttempts: counter });
-    assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock)), "skipped");
+    assert.equal(await run(new ConsumptionWorker(db, deployment, f.play(), keys, clock, () => 0, targets)), "skipped");
     assert.equal((await outbox.get()).data()!.state, "review_required");
   }
   assert.equal(kmsCalls, 0); assert.deepEqual(f.counts(), { gets: 0, posts: 0 });
