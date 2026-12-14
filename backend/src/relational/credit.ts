@@ -1,0 +1,43 @@
+import { performance } from "node:perf_hooks";
+import { assertGooglePrincipal } from "../auth.js";
+import type { WalletPrincipal } from "../auth.js";
+import { ANDROID_PACKAGE, requireCoinPack } from "../catalog.js";
+import { CreditError } from "../credit.js";
+import type { TrustedPurchaseResult, CreditResult } from "../credit.js";
+import { timestamp } from "../spending_contracts.js";
+import { purchaseIdentity } from "../purchase_identity.js";
+import type { FinancialDatabase } from "./connection.js";
+import { metrics, transaction } from "./connection.js";
+import { reserve, execute, timedWrite } from "./repository.js";
+import { now } from "./contracts.js";
+
+/** Internal verifier output only. No HTTP/provider/production composition is added. */
+function snapshot(principal: WalletPrincipal, v: TrustedPurchaseResult) {
+  assertGooglePrincipal(principal);
+  if (v.uid !== principal.uid || v.packageName !== ANDROID_PACKAGE || v.environment !== "test" || v.purchaseState !== "purchased" ||
+      typeof v.purchaseToken !== "string" || !v.purchaseToken.trim() || v.purchaseToken !== v.purchaseToken.trim() ||
+      typeof v.accountBinding !== "string" || !v.accountBinding.trim() || v.accountBinding !== v.accountBinding.trim() || /[\u0000-\u001f\u007f]/u.test(v.accountBinding) ||
+      !timestamp(v.verifiedAt) || !timestamp(v.acknowledgementDeadlineAt) || v.verifiedAt.toMillis() > Date.now() ||
+      v.acknowledgementDeadlineAt.valueOf() <= v.verifiedAt.valueOf()) throw new CreditError("invalid-verified-purchase");
+  try { requireCoinPack(v.sku,v.quantity); } catch { throw new CreditError("invalid-verified-purchase"); }
+  return Object.freeze({ uid: principal.uid, id: purchaseIdentity(v.packageName,v.purchaseToken),
+    identity: Object.freeze({ sku: v.sku, binding: v.accountBinding }),
+    verifiedSec: v.verifiedAt.seconds, verifiedNano: v.verifiedAt.nanoseconds,
+    deadlineSec: v.acknowledgementDeadlineAt.seconds, deadlineNano: v.acknowledgementDeadlineAt.nanoseconds });
+}
+/** Credit + source + immutable ledger + outbox + original result commit together. */
+export async function credit(db: FinancialDatabase, principal: WalletPrincipal, verified: TrustedPurchaseResult) {
+  const input = snapshot(principal,verified); const m = metrics(); const start = performance.now();
+  try {
+    const reservation = await reserve(db,m,input.uid,"credit",input.id,input.identity);
+    const result: CreditResult = reservation.complete ? await transaction(db,m,async c => {
+      const r = await c.query("SELECT finance.credit_replay($1,$2)", [input.uid,input.id]); return r.rows[0].credit_replay;
+    }) : await execute(db,m,reservation.command,async c => {
+      const time = now();
+      const r = await timedWrite(m, () => c.query("SELECT finance.apply_credit($1,$2,$3,$4)",
+        [input.uid,input.id,reservation.command.token,JSON.stringify({ ...input,sec:time.seconds,nano:time.nanoseconds })]));
+      return r.rows[0].apply_credit;
+    });
+    return { result, metrics:m };
+  } finally { m.totalMs=performance.now()-start; }
+}
