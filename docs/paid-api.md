@@ -143,3 +143,39 @@ Transfer-Encoding to an empty Buffer. Existing buffers are never discarded; nonz
 chunked or unknown/HTTP2 missing-body requests still fail closed. Real Functions emulator tests exercise all
 four disabled routes. This valid-empty-GET fix does NOT resolve malformed JSON HTML/log
 behavior before the handler; production transport security remains an OPEN release blocker.
+
+
+## Diagnostic relational lifecycle contract
+
+The isolated relational implementation has an explicit internal
+`nospace:paid-projection:v2` format. It preserves the immutable historical outcome,
+separates the current wallet/right from the original acquisition, and includes
+`currentEligibilityVersion` (the monotonic account writer revision). Entitlement
+versions count acquisition/revocation events, not current item count. Version-one
+DTO/storage validators remain exact; version two is never truncated or presented
+as a version-one funding receipt. Current items remain limited to the approved
+four item identities. Signed current balances never authorize spending while in debt.
+
+Confirmed full-unit refunds reference the global original purchase. Every affected
+original spend is reversed at most once, with exact original grant identity;
+a later acquisition is not revoked merely because its item ID matches. Whole-spend
+restoration and the one pack debit commit atomically. Debt offsets belong to the
+incoming credit/reversal event and do not add a second debit. Ambiguous, partial,
+missing-key or conflicting evidence can only decrease eligibility to review; there
+is no monetary prorating, automatic repair, earned-fund mutation or support unfreeze.
+
+The refund provider port requires a fresh authoritative re-query. Its live Google/
+Voided Purchases adapter, notification polling, support issuer and production
+composition are not enabled. The local tests inject a bounded provider and an
+explicit trusted diagnostic issuer; a digest is not provider authority.
+
+Reservation recovery holds account and command locks and atomically replaces the
+old executor token while recording the durable disposition. Receipt absence or
+expiry alone grants no release authority. Only commands born after the lifecycle
+extension are eligible. The historical fenced commands are outside recovery scope.
+
+Native retention is contract/test-only: existing encrypted journals retain identity,
+owner, payload, counters and observations across restart. A consumed/refund/review
+observation cannot authorize deletion, reset a retry budget or grant an entitlement.
+No native relational runtime bridge or version-two production route is installed.
+All production, real-purchase, worker activation and migration gates remain closed.

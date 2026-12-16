@@ -46,7 +46,7 @@ export class FinancialDatabase {
     this.deployment = Object.freeze({ ...config });
     this.#pool = new Pool({ host: config.host, port: config.port, database: config.database,
       user: config.user, max: 8, connectionTimeoutMillis: 1000, idleTimeoutMillis: 1000,
-      query_timeout: 30000, application_name: "nospace-p1-early-diagnostic" });
+      query_timeout: 30000, application_name: config.lifecycle===2?"nospace-p1-lifecycle-diagnostic":"nospace-p1-early-diagnostic" });
     this.#pool.on("error", () => { /* No raw driver data crosses the boundary. */ });
     this.#pool.on("connect", client => client.on("error", () => { /* Pending queries classify connection loss. */ }));
   }
@@ -69,6 +69,11 @@ export class FinancialDatabase {
       if (r.rowCount !== 1 || d.identity !== expected.identity || d.project_id !== expected.projectId ||
           d.db !== expected.database || d.role !== expected.user || d.environment !== "test" || d.mode !== "diagnostic" ||
           d.schema_version !== 1 || d.elevated || d.owner_member || d.enroller_member || d.schema_writer || d.direct_writer || !d.runtime_member) throw new Error("deployment");
+      if(expected.lifecycle===2){
+        const lifecycleQuery={text:"SELECT version FROM finance.lifecycle_schema WHERE singleton",query_timeout:remaining(metrics)};
+        const lifecycle=await client.query(lifecycleQuery);
+        if(lifecycle.rowCount!==1||lifecycle.rows[0].version!==2)throw new Error("lifecycle-deployment");
+      }
       return client;
     } catch { client.release(true); throw new TransactionFault("aborted", "unavailable"); }
   }

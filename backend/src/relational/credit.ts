@@ -25,18 +25,26 @@ function snapshot(principal: WalletPrincipal, v: TrustedPurchaseResult) {
     verifiedSec: v.verifiedAt.seconds, verifiedNano: v.verifiedAt.nanoseconds,
     deadlineSec: v.acknowledgementDeadlineAt.seconds, deadlineNano: v.acknowledgementDeadlineAt.nanoseconds });
 }
+/** Validate the original signed balance result before its transaction can commit. */
+function checkedResult(value: unknown, id: string): CreditResult {
+  const r=value as CreditResult;
+  if(!r||Object.keys(r).sort().join(',')!=="balanceAfter,coins,purchaseId,walletVersion"||r.purchaseId!==id||
+    ![500,1500,4000].includes(r.coins)||!Number.isSafeInteger(r.balanceAfter)||!Number.isSafeInteger(r.walletVersion)||r.walletVersion<1)
+    throw new CreditError("invalid-credit-state");
+  return r;
+}
 /** Credit + source + immutable ledger + outbox + original result commit together. */
 export async function credit(db: FinancialDatabase, principal: WalletPrincipal, verified: TrustedPurchaseResult) {
   const input = snapshot(principal,verified); const m = metrics(); const start = performance.now();
   try {
     const reservation = await reserve(db,m,input.uid,"credit",input.id,input.identity);
     const result: CreditResult = reservation.complete ? await transaction(db,m,async c => {
-      const r = await c.query("SELECT finance.credit_replay($1,$2)", [input.uid,input.id]); return r.rows[0].credit_replay;
+      const r = await c.query("SELECT finance.credit_replay($1,$2)", [input.uid,input.id]); return checkedResult(r.rows[0].credit_replay,input.id);
     }) : await execute(db,m,reservation.command,async c => {
       const time = now();
       const r = await timedWrite(m, () => c.query("SELECT finance.apply_credit($1,$2,$3,$4)",
         [input.uid,input.id,reservation.command.token,JSON.stringify({ ...input,sec:time.seconds,nano:time.nanoseconds })]));
-      return r.rows[0].apply_credit;
+      return checkedResult(r.rows[0].apply_credit,input.id);
     });
     return { result, metrics:m };
   } finally { m.totalMs=performance.now()-start; }

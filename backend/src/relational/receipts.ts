@@ -1,3 +1,4 @@
+import { lifecycleProjection } from "./projections.js";
 import type { PoolClient } from "pg";
 import { validateResultDto } from "../paid_api_contracts.js";
 import type { ResultDto, EntitlementDto, HistoryDto } from "../paid_api_contracts.js";
@@ -12,6 +13,7 @@ export async function receipt(c: PoolClient, uid: string, id: string): Promise<R
   const a = (await c.query("SELECT * FROM finance.accounts WHERE uid=$1", [uid])).rows[0]; check(a);
   const g = (await c.query(`SELECT g.*,r.sec::text,r.nano::text FROM finance.grants g JOIN finance.receipts r
     ON (r.uid,r.id)=(g.uid,g.spend_id) WHERE g.uid=$1 AND g.item_id=$2`, [uid, request.itemId])).rows[0];
+  if(g&&g.spend_id!==id)await c.query("SELECT finance.validate_replay($1,$2)",[uid,g.spend_id]);
   const latest = (await c.query("SELECT sec::text,nano::text FROM finance.ledger WHERE uid=$1 ORDER BY version DESC LIMIT 1", [uid])).rows[0];
   const wallet = { paidBalance: integer(a.balance, true), version: integer(a.wallet_version), status: a.status,
     updatedAt: latest ? iso(latest.sec, latest.nano) : null };
@@ -23,6 +25,8 @@ export async function receipt(c: PoolClient, uid: string, id: string): Promise<R
     createdAt: iso(r.sec, r.nano) };
   const result = { historicalOutcome, currentWallet: wallet, currentEntitlement: entitlement,
     currentEntitlementVersion: integer(a.entitlement_version) };
+  const lifecycle=r.format_version!==undefined&&(await c.query("SELECT EXISTS(SELECT FROM finance.refund_events WHERE uid=$1) OR EXISTS(SELECT FROM finance.refund_reviews WHERE uid=$1) OR EXISTS(SELECT FROM finance.refund_authorizations WHERE uid=$1) OR EXISTS(SELECT FROM finance.worker_reviews WHERE uid=$1) enabled",[uid])).rows[0].enabled as boolean;
+  if(lifecycle)return lifecycleProjection(c,uid,result);
   validateResultDto(result); return result;
 }
 /** Replay proves original normalized allocations/ledger as well as current projection. */

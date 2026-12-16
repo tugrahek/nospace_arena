@@ -4,7 +4,7 @@ import { check } from "../spending_contracts.js";
 export const MAX_INTEGER = 9007199254740991n;
 export interface DiagnosticDeployment {
   readonly host: "127.0.0.1"; readonly port: number; readonly database: string;
-  readonly user: string; readonly identity: string; readonly projectId: string;
+  readonly user: string; readonly identity: string; readonly projectId: string; readonly lifecycle?: 2;
 }
 export interface Metrics {
   poolWaitMs: number; auditMs: number; writeMs: number; commitMs: number;

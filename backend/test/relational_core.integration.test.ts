@@ -1,4 +1,6 @@
+import {readFileSync} from "node:fs";
 import {test,after} from "node:test";
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {db,admin,enrollment,fixture,opaque,principal,verified,close,config,commitProxy,catalog} from "./relational_fixtures.js";
 import {spend,lookup} from "../src/relational/spend.js";
@@ -216,11 +218,15 @@ test("1000-source readiness refreshes applicable tables without unrelated-owner 
  const stamp=(await admin.query('SELECT last_analyze::text stamp FROM pg_stat_all_tables WHERE relid=$1::oid',[otherOid])).rows[0].stamp;
  const cutoff=(await admin.query('SELECT clock_timestamp()::text cutoff')).rows[0].cutoff as string;
  const f=await fixture(1000);await admin.query('SELECT pg_stat_force_next_flush()');await admin.query('SELECT pg_stat_clear_snapshot()');
- const rows=(await admin.query(`SELECT last_analyze >= $1::timestamptz refreshed FROM pg_stat_all_tables
+ const rows=(await admin.query(`SELECT relname,last_analyze >= $1::timestamptz refreshed FROM pg_stat_all_tables
  WHERE relid IN ('finance.purchases'::regclass,'finance.outboxes'::regclass)
  OR relid IN (SELECT child.oid FROM pg_inherits i JOIN pg_class parent ON parent.oid=i.inhparent JOIN pg_class child ON child.oid=i.inhrelid
  WHERE parent.relnamespace='finance'::regnamespace AND parent.relname<>'accounts' AND child.relname=parent.relname||'_u'||substr(encode(sha256(convert_to($2,'UTF8')),'hex'),1,40))`,[cutoff,f.uid])).rows;
- assert.equal(rows.length,8);assert.ok(rows.every(row=>row.refreshed===true));
+ const suffix='_u'+createHash('sha256').update(f.uid).digest('hex').slice(0,40);
+ const required=['purchases','outboxes',...['commands','sources','ledger','receipts','allocations','grants',
+  'grant_events','reversals','source_movements','recovery_events','command_births','worker_reviews'].map(name=>name+suffix)];
+ assert.equal(rows.length,14);assert.deepEqual(rows.map(row=>row.relname).sort(),required.sort());
+ assert.ok(rows.every(row=>row.refreshed===true));
  assert.equal((await admin.query('SELECT last_analyze::text stamp FROM pg_stat_all_tables WHERE relid=$1::oid',[otherOid])).rows[0].stamp,stamp);
  assert.equal((await admin.query('SELECT c.reltuples::int estimate FROM pg_class c WHERE c.oid=(SELECT tableoid FROM finance.sources WHERE uid=$1 LIMIT 1)',[f.uid])).rows[0].estimate,1000);
  assert.equal((await spend(db,f.principal,f.request)).result.historicalOutcome.outcome,'purchased');
@@ -247,3 +253,28 @@ test("same-account writer guard rejects before reservation without waiting or pa
  assert.equal((await admin.query("SELECT count(*)::int n FROM pg_tables WHERE schemaname='finance'")).rows[0].n,count);
  assert.equal((await admin.query('SELECT count(*)::int n FROM finance.accounts WHERE uid=$1',[uid])).rows[0].n,0);
  });
+
+test("expanded historical request audit preserves validator identity and numeric boundaries",async()=>{
+ const guards=readFileSync("sql/002_financial_guards.sql","utf8");
+ const original=guards.slice(guards.indexOf("CREATE FUNCTION valid_request(")).split("$$")[1]!.trim().replace(/^SELECT /u,"").replace(/\bp\b/gu,"r.request");
+ const audit=readFileSync("sql/004_lifecycle_audit.sql","utf8");
+ const expanded=audit.split("/* request predicate start */(")[1]!.split(")/* request predicate end */")[0]!;
+ assert.equal(expanded.replace(/\s+/gu," "),original.replace(/\s+/gu," "));
+ const good={requestId:opaque(),itemKind:"character",itemId:"drag",catalogVersion:1};
+ const variants=[good,{...good,catalogVersion:9007199254740991},{...good,catalogVersion:0},
+  {...good,catalogVersion:1.5},{...good,catalogVersion:9007199254740992},{...good,catalogVersion:"1"},
+  {...good,requestId:"bad"},{...good,itemKind:"arena"},{...good,itemId:"unknown"},
+  {...good,extra:true},{...good,itemKind:null},{...good,requestId:null},{}];
+ for(const request of variants){
+  const result=await admin.query(`SELECT finance.valid_request(r.request) expected,(${expanded}) actual FROM(SELECT $1::jsonb request) r`,[JSON.stringify(request)]);
+  assert.equal(result.rows[0].actual,result.rows[0].expected);
+ }
+ for(const value of ["null","[]","1",'{"requestId":"a","itemId":"drag","itemKind":"character","catalogVersion":"bad"}']){
+  const outcomes=[];
+  for(const expression of ["finance.valid_request(r.request)",`(${expanded})`]){
+   try{outcomes.push({value:(await admin.query(`SELECT ${expression} value FROM(SELECT $1::jsonb request) r`,[value])).rows[0].value});}
+   catch(error){outcomes.push({code:(error as {code:string}).code});}
+  }
+  assert.deepEqual(outcomes[1],outcomes[0]);
+ }
+});

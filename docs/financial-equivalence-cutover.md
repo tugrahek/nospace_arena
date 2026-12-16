@@ -528,3 +528,30 @@ cutoverEligible false. Emulator fencing does not discharge production bootstrap,
 closure, refund/debt/revocation/catalog/operator integration, independent anchors/key lifecycle,
 equivocation/recovery, provider reconciliation, capacity, manual/device/E2E or release obligations.
 Historical CAPTURE-2048-DEADLINE root cause remains UNDETERMINED; no new causal claim is made.
+
+
+## Isolated relational lifecycle verification boundary
+
+The diagnostic lifecycle extends the accepted relational ledger with retained
+refund/reversal/source-movement evidence, exact acquisition identity, explicit
+reservation fencing, binding/token/outbox state and version-two current projections.
+Each new financial mutation uses SERIALIZABLE and the complete synchronous historical
+auditor. Wallet-owned mutable history follows LIST(uid) isolation; global purchase
+and outbox identities remain global. External provider/KMS operations are outside
+SQL transactions and are revalidated before guarded settlement. Consumption retains
+eight normal claims plus at most three GET-only reconciliation claims, lease epochs,
+call/deadline budgets and the ambiguity of provider requests already issued.
+
+These local capabilities do not establish provider authority, signed-debt admission
+from unknown external history, migration equivalence, independent roots or production
+retention approval. Valid permanent-unlock refunds normally restore enough value to
+avoid debt; unsupported debt/history is rejected rather than fabricated or imported.
+Review quarantines remain held pending a separately authorized audited support decision.
+There is no automatic financial retry, global serialization, historical-command
+release, support unfreeze, evidence pruning or native runtime integration.
+
+V1 remains authoritative. Financial equivalence is UNPROVEN, all 24 obligations
+remain OPEN, trustedRoot is false and cutoverEligible is false. Production origin,
+real purchases, deployed workers, migrations and cutover stay disabled. Native
+retention tests demonstrate existing journal behavior only, not end-to-end runtime
+reconciliation or device acceptance.

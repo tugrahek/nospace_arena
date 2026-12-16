@@ -1,3 +1,4 @@
+import { isOpaqueId } from "../verification_contracts.js";
 import { randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { performance } from "node:perf_hooks";
@@ -13,6 +14,8 @@ export async function reserve(db: FinancialDatabase, m: Metrics, uid: string, ki
     const r = await c.query("SELECT * FROM finance.reserve($1,$2,$3,$4,$5)", [uid, kind, id, JSON.stringify(payload), token]);
     return r.rows[0] as { token: string; state: string; result: unknown };
   });
+  if(!isOpaqueId(row.token)||!["reserved","aborted","complete"].includes(row.state)||
+      (row.state==="complete")!==(row.result!==null))throw new TransactionFault("uncertain","unavailable");
   if (row.state !== "complete" && row.token !== token) throw new TransactionFault("uncertain", "in-progress");
   return { command: Object.freeze({ uid, kind, id, token }), complete: row.state === "complete", result: row.result };
 }
