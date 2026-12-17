@@ -179,3 +179,25 @@ owner, payload, counters and observations across restart. A consumed/refund/revi
 observation cannot authorize deletion, reset a retry budget or grant an entitlement.
 No native relational runtime bridge or version-two production route is installed.
 All production, real-purchase, worker activation and migration gates remain closed.
+
+## Isolated relational API rehearsal
+
+The shared dispatcher retains Firebase Google principal verification, exact request
+schemas, rate-limit injection and the nine existing V1 routes. The legacy factory
+continues to use Firestore. A separate explicit factory accepts only a fresh local
+`p1_lifecycle_integration_*` deployment and a process-local publication capability.
+The production Functions entry remains unconfigured; no deployment or purchase
+activation is supplied by this composition.
+
+Relational API transactions check publication and V1 compatibility before business
+work. Write checks lock the account before reservation or execution, using the same
+account lock as lifecycle writers. A lifecycle event count cannot be renumbered into
+the V1 item-count contract. Such incompatibility returns the existing sanitized 503
+envelope before new debit, grant, credit or provider work. Internal metrics, format
+fields, migration evidence and eligibility revisions are never appended to V1 DTOs.
+Credit responses expose the original four credit fields only.
+
+A lost response remains ambiguous. The client reconciles the same operation ID;
+there is no automatic second execution, backend fallback or dual financial write.
+The local injected limiter is a server-owned admission dependency, not a financial
+authority or a new production rate-limit implementation.

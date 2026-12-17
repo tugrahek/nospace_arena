@@ -2,9 +2,10 @@
 
 Local-only TypeScript/Firebase foundation, **not a payment service**. No Firebase
 project is provisioned or selected, no credentials are included, and nothing is
-deployed. A Functions v2 HTTP entry and a dependency-injected authenticated API are
-included. The exported entry deliberately returns `503 service-not-configured`:
-production Admin/Play/KMS composition is not installed. No environment variable
+deployed. A dependency-injected authenticated API and an omitted legacy Functions
+declaration are included. The retained callback deliberately returns
+`503 service-not-configured`: production Admin/Play/KMS composition is not installed.
+The standalone Node entry is the preferred controlled parser boundary. No environment variable
 can enable a mock provider or bypass this gate.
 `PurchaseService.REAL_PURCHASES_ENABLED=false` remains unchanged in the game.
 The authoritative product/recovery/spend/refund contract is
@@ -34,8 +35,9 @@ The authoritative product/recovery/spend/refund contract is
   account bindings, reverse ownership and exact checkout-intent reservation.
 - `src/api.ts`, `api_contracts.ts`, `api_limits.ts`, `wallet_queries.ts`: exact JSON
   contracts, authenticated owner-scoped queries and persistent transactional limits.
-- `src/functions.ts`: single `walletApi` v2 `onRequest`, no router or permissive CORS.
-  Transport wiring is separate from the injected test handler and remains closed.
+- `src/functions.ts`: omitted `walletApi` v2 declaration, private invoker and internal
+  ingress; no router or permissive CORS. Existing deployments need separate P2
+  removal/quarantine verification. Its callback has no financial composition.
 - `src/token_store.ts`: create-only AES-256-GCM envelopes with an injected KMS
   wrapper; authorized player-scoped and server outbox-scoped resolvers.
 - `src/consumption_worker.ts`, `src/consumption_outbox.ts`, `src/consumption_integrity.ts`:
@@ -553,7 +555,13 @@ A standalone Node HTTP entry now targets Cloud Run containers;
 see [transport boundaries and acceptance gates](../docs/standalone-http-transport.md).
 It reuses existing strictJson/createApi contracts, caps raw streamed bytes and checks
 raw duplicate/framing headers before dispatch. The shipped entry has no production
-adapters and returns503; the legacy Functions entry stays unchanged and closed.
-Local raw-wire evidence does not resolve managed-ingress transport acceptance.
+adapters and returns503. This is the preferred controlled parser boundary and does
+not proxy financial requests to Functions. The legacy declaration is omitted from
+emulation/future deployment, with private invoker and internal-only ingress settings.
+Source omission does not delete or secure an existing endpoint. The linked P2 gate
+requires an owned legacy URL inventory, removal/quarantine, effective IAM review and
+direct-origin bypass probes before activation. Local raw-wire and SDK/CLI discovery
+evidence supports limited development acceptance only; deployed transport/IAM and
+IA-SEC-01 production remediation remain unproven.
 Do not activate real purchases or treat the prepared, unbuilt Dockerfile as a
 deployed/verified container. All existing financial and production blockers remain.

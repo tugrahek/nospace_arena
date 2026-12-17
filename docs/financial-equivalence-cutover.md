@@ -555,3 +555,46 @@ remain OPEN, trustedRoot is false and cutoverEligible is false. Production origi
 real purchases, deployed workers, migrations and cutover stay disabled. Native
 retention tests demonstrate existing journal behavior only, not end-to-end runtime
 reconciliation or device acceptance.
+
+## Isolated integration and migration rehearsal
+
+Production history remains UNKNOWN. A missing wallet is not evidence of a greenfield
+deployment. The rehearsal captures a complete demo-emulator inventory under the
+accepted global writer freeze, audits owned wallet history in a consistent read-only
+snapshot, and retains raw records with paths, revisions, full timestamps and fence
+observations. A process-local source capability is revalidated by re-enumeration;
+neither a caller-supplied JSON object nor a matching digest is migration authority.
+Typed source encoding distinguishes timestamps and byte arrays from marker-shaped
+ordinary objects. Financially invalid but fully captured records remain quarantined;
+operational read failures or unsupported SDK value types refuse capture/publication.
+
+Supported complete V1 credit/spend histories map immutable outcomes, catalogs,
+funding allocations, ledger versions and exact grant identity into the accepted SQL
+auditor. Empty history still requires complete inventory and an explicit catalog.
+Unknown schemas, encrypted legacy token formats requiring a separate key protocol,
+active leases, historical reservations and unsupported refund/debt histories remain
+raw, quarantined evidence. No history is reconstructed from a balance, no reservation
+is backfilled into an executable command, and no provider authority is fabricated.
+Pending outboxes with prior provider attempts also remain quarantined: a missing
+lease does not prove that an earlier external request settled or permit ownership transfer.
+
+Staging is inaccessible to the application role. A fresh isolated target publishes
+all imported wallets, their financial rows and its publication marker in one
+SERIALIZABLE transaction after the complete auditor succeeds. A conflict or deadline
+rolls the transaction back; existing target wallets are never merged implicitly.
+Normal financial budgets remain 25 seconds per transaction, 30 seconds overall and
+5 seconds for locks. Staging/setup uses the separate bounded diagnostic budgets.
+The caller selects and retains its operation token before staging; ACK loss is
+reconciled using that same token and a revalidated source capability, not a new run.
+
+Source and SQL do not form a distributed transaction. Only the emulator's accepted
+writer ports are covered by the source freeze; privileged source administration,
+production IAM, external provider draining and real cutover remain separate gates.
+Publication creates no production authority. The rehearsal API is admitted only
+after source revalidation and checks that source again before each request. It never
+automatically unfreezes the source or falls back after a target write or uncertainty.
+
+Dense performance equivalence remains a mandatory OPEN P1 final acceptance gate.
+Scoped historical audits and isolated API/migration tests do not close it. V1
+authority, all unresolved equivalence obligations and disabled production wiring
+remain unchanged.

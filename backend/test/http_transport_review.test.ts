@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { after, beforeEach, test } from "node:test";
-import { Timestamp } from "firebase-admin/firestore";
 import type { CollectionReference } from "firebase-admin/firestore";
 import { createApi } from "../src/api.js";
 import { dispatchHttp } from "../src/functions.js";
@@ -14,7 +13,6 @@ import { auth, clearEmulator, deployment, emulatorDatabase, testKeys } from "./v
 const db = emulatorDatabase();
 beforeEach(clearEmulator);
 after(() => db.terminate());
-const endpoint = "http://127.0.0.1:5001/demo-nospace-wallet/us-central1/walletApi/v1/purchases/verify";
 const configuration = { mode: "local-test" as const, deployment };
 const authCanary = "A34D2_AUTH_SYNTHETIC";
 
@@ -55,47 +53,8 @@ test("installed parser precedes HTTP dispatch and public HTTPS options expose no
   assert.doesNotMatch(options, /(?:bodyParser|rawBody|disableParser)\??\s*:/u);
 });
 
-test("malformed framework inputs characterize canary exposure and leave all application data unchanged", async () => {
-  await db.doc("wallets/owner-a").set({ schemaVersion: 1, uid: "owner-a", paidBalance: 321,
-    version: 4, status: "active", updatedAt: Timestamp.now() });
-  const before = await applicationSnapshot();
-  const ready = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  assert.equal(ready.status, 503);
-  assert.deepEqual(await ready.json(), { error: "service-not-configured" });
-  const samples = ["B34D2A", '{"purchaseToken":"B34D2B"', '{"x":B34D2C}',
-    '{"purchaseToken":"B34D2D"} trailing', '{"purchaseToken":"B34D2E","x":"\\q"}'];
-  const findings: Record<string, unknown>[] = [];
-  for (const [index, rawBody] of samples.entries()) {
-    const marker = `B34D2${String.fromCharCode(65 + index)}`;
-    const result = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json",
-      authorization: `Bearer ${authCanary}` }, body: rawBody });
-    const body = await result.text();
-    assert.equal(result.status, 400);
-    assert.equal(result.headers.get("cache-control"), null);
-    assert.match(result.headers.get("content-type")!, /text\/html/u);
-    findings.push({ sample: index, status: result.status, json: false, noStore: false,
-      bodyMarkerInResponse: body.includes(marker), authMarkerInResponse: body.includes(authCanary) });
-  }
-  assert.equal(await applicationSnapshot(), before);
-  // Framework stderr is asynchronously forwarded to the ignored parent emulator log.
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  const logPath = process.env.NOSPACE_TRANSPORT_REVIEW_LOG;
-  if (logPath !== undefined) assert.ok(logPath.startsWith(".cache/"));
-  const log = logPath === undefined ? null : await readFile(logPath, "utf8");
-  for (const [index, row] of findings.entries()) {
-    const marker = `B34D2${String.fromCharCode(65 + index)}`;
-    row.bodyMarkerInLog = log?.includes(marker) ?? null;
-    row.bodyPrefixInLog = log?.includes("B34D2") ?? null;
-    row.authMarkerInLog = log?.includes(authCanary) ?? null;
-    row.logObservation = log === null ? "not captured: inspect completed emulator log separately" : "live parent log: confirm after emulator exit";
-  }
-  const findingsPath = process.env.NODE_ENV === "production" ? ".cache/step34d2-transport-findings-production.json" :
-    ".cache/step34d2-transport-findings.json";
-  await writeFile(findingsPath, JSON.stringify(findings, null, 2));
-  // Exposure is characterized, not silently accepted as a fixed transport contract.
-  assert.equal(findings.length, 5);
-});
-
+// The retired Functions exposure characterization remains in historical evidence.
+// controlled_ingress.test verifies the selected parser and actual SDK/CLI endpoint omission.
 test("malformed application bodies cannot reach credit, Play or KMS services", async () => {
   let creditCalls = 0; let playCalls = 0; let keyCalls = 0;
   const keys = testKeys();

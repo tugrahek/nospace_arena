@@ -22,10 +22,13 @@ construction still rejects production-adapters-unavailable. A future composition
 requires a separate review; calling this factory is not production authorization.
 
 No firebase-functions/Functions Framework import occurs on the standalone path.
-`functions.ts` remains unchanged and its exported walletApi stays closed. The
-container CMD does not select package.json's legacy Functions `main`. Future
-production deployment must omit/disable the legacy walletApi public trigger,
-remove its invoker access and explicitly verify both legacy and container URLs.
+This is the preferred controlled parser boundary; it calls the validated handler
+directly and does not proxy requests to Functions. The container CMD selects
+`http_main.js`, not package.json's legacy Functions `main`. The legacy `walletApi`
+declaration now has constant `omit:true`, `invoker:"private"` and
+`ingressSettings:"ALLOW_INTERNAL_ONLY"`. SDK discovery and the installed CLI's
+backend resolution must produce no legacy HTTP target. No environment toggle
+re-enables it. These declarations do not remove or secure an existing deployment.
 A proxy rewrite or an undocumented parser hook is not an accepted isolation step.
 
 ## Three security boundaries
@@ -137,6 +140,7 @@ Use the existing installed dependencies; no dependency update is needed:
 
 ```
 npm run build
+npm run test:controlled-ingress
 npm run test:transport:unit
 ```
 
@@ -157,9 +161,15 @@ repeated abort/timeout/mixed workloads, global sharing across listeners, bounded
 shutdown with retained slots, exact recovery without double release, success/throw/
 rejection, and saturated actual paid API snapshots with zero dispatch/mutation.
 Synthetic canaries are never real credentials or Play tokens. Historical Functions
-parser exposure tests are retained as legacy characterization, not a standalone
-security failure or managed-ingress certification. Original red/green logs and
-source/acceptance fingerprints are kept locally, excluded from Git.
+parser exposure evidence remains a characterization of the unchanged framework
+defect. The current tests verify endpoint omission instead of expecting that
+retired HTTP route to run. Fresh-process standalone tests send the original five
+malformed forms, invalid UTF8 and duplicate keys as the first request, then scan
+completed stdout/stderr and assert fixed JSON/no-store responses. SDK discovery
+and the installed CLI resolver are exercised with an in-memory non-omitted control;
+no control listener is started. Original red/green logs and source/acceptance
+fingerprints remain excluded from Git. Local success supports limited development
+acceptance only; IA-SEC-01 production remediation remains unproven.
 
 ## Isolated deployed-ingress acceptance (still required)
 
@@ -173,9 +183,33 @@ Verify IAM, Firebase revocation, TLS, response limits and no upstream retry of
 financial POST. Keep real purchases and production adapters disabled. Any platform
 exception to JSON/no-store requirements needs explicit security acceptance.
 
+## Mandatory P2 legacy and direct-ingress isolation
+
+The following are deployment prerequisites, not actions authorized by this code.
+Production history and existing endpoint inventory remain UNKNOWN. Source omission,
+a successful local resolver test, a digest or a proxy health check cannot satisfy
+these prerequisites.
+
+| Boundary | Enforceable control required in P2 | Required evidence |
+| --- | --- | --- |
+| Retired legacy Functions | Inventory all projects/regions/generations, Functions URLs, backing Cloud Run services, revisions/tag URLs, aliases and domain mappings. Remove the retired function and its unused serving resources, or keep it quarantined with no application invoker and effective private/internal-only access pending removal. | Owned resource inventory and actual configuration/IAM snapshots; every discovered legacy URL denies or is absent before the Functions parser can process a request. No controlled-container identity may invoke the retired service. |
+| IAM quarantine | Keep the invoker IAM check enabled; remove public and broad authenticated invoker grants, inspect inherited/group/conditional permissions, and restrict network ingress. A private label or omitted source alone is insufficient. | Effective IAM/network review plus unauthenticated and unauthorized-identity direct probes, including malformed synthetic bodies; completed logs show no legacy parser invocation/body marker. |
+| Controlled container | Serve the standalone Node entry only. If a load balancer is selected, prevent bypass through default service/revision URLs and alternative mappings using the approved ingress/IAM/default-URL controls. Do not forward financial requests to legacy Functions. | Direct-origin and intended-ingress probes over HTTP1/HTTP2, including cold starts, pre-container failures and completed platform logs. Test every inventoried path, not only the proxy URL. |
+| Financial authority | Keep adapters, real purchases, workers, migration and cutover disabled. No timeout or ingress failure selects another backend or repeats a financial POST. | Existing financial gates plus separate deployment/owner acceptance; no production equivalence inferred from transport tests. |
+
+Any remaining reachable legacy parser or direct bypass blocks P2 acceptance and
+activation. Do not infer endpoint deletion from `omit:true`: existing resources
+require explicit owned deployment/IAM operations and verification under separate
+authorization. No deployment, IAM mutation, SDK patch, dependency upgrade or
+production remediation is claimed here. Dense performance acceptance and P1 remain
+OPEN; deployed ingress/IAM verification is mandatory for P2.
+
 ## Official references
 
 - [Node24 HTTP/parser/clientError](https://nodejs.org/docs/latest-v24.x/api/http.html)
 - [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract)
+- [Cloud Run ingress and default URL controls](https://docs.cloud.google.com/run/docs/securing/ingress)
+- [Cloud Run invoker IAM](https://docs.cloud.google.com/run/docs/securing/managing-access)
+- [Firebase function lifecycle and explicit deletion](https://firebase.google.com/docs/functions/manage-functions)
 - [Functions automatic body parsing](https://docs.cloud.google.com/run/docs/write-functions)
 - [Cloud Run pricing](https://cloud.google.com/run/pricing)

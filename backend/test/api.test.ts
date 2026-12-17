@@ -46,6 +46,15 @@ test("binding initialization is stable under concurrency and issues no checkout 
   for (const name of ["checkoutIntents", "wallets", "purchases"]) assert.equal((await db.collection(name).get()).size, 0);
 });
 
+test("shared financial dispatcher never accepts body-selected backend or wallet authority",async()=>{
+ const api=handler(),before=await unchangedFinancials();
+ for(const body of [{backend:"relational"},{uid:"owner-b"},{authority:"v2"}]){
+  assert.equal((await api(request("/v1/account-binding",body))).status,400);
+ }
+ assert.equal(await unchangedFinancials(),before);
+ assert.equal((await db.collection("apiRateLimits").get()).size,0);
+});
+
 test("intent contract preserves stable account and exact profile binding plus 15-minute lifetime", async () => {
   const api = handler();
   const binding = bodyOf(await api(request("/v1/account-binding"))).accountBinding;

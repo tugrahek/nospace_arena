@@ -1,44 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dispatchHttp, normalizeNativeRequest } from "../src/functions.js";
+import { dispatchHttp, normalizeNativeRequest, walletApi } from "../src/functions.js";
 import type { ApiRequest } from "../src/api_contracts.js";
 
-const endpoint = "http://127.0.0.1:5001/demo-nospace-wallet/us-central1/walletApi/v1/account-binding";
-
-test("real Functions emulator entry stays closed without production adapters and has no CORS", async () => {
-  assert.equal(process.env.GCLOUD_PROJECT, "demo-nospace-wallet");
-  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
-  const result = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json",
-    authorization: "Bearer private-synthetic-token", origin: "https://untrusted.invalid" }, body: "{}" });
-  assert.equal(result.status, 503);
-  assert.deepEqual(await result.json(), { error: "service-not-configured" });
-  assert.equal(result.headers.get("cache-control"), "no-store");
-  assert.equal(result.headers.has("access-control-allow-origin"), false);
+test("legacy Functions declaration is omitted, private and internal-only", () => {
+  assert.equal(walletApi.__endpoint.omit, true);
+  assert.equal(walletApi.__endpoint.ingressSettings, "ALLOW_INTERNAL_ONLY");
+  assert.deepEqual(walletApi.__endpoint.httpsTrigger?.invoker, ["private"]);
 });
 
-test("real Functions emulator measures actual bytes even when content length is not provided by caller", async () => {
-  const result = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" },
-    body: `{${" ".repeat(32 * 1024 - 1)}}` });
+test("retired adapter preserves byte limits without an exposed Functions route", async () => {
+  const result = await dispatchHttp({ method: "POST", path: "/v1/purchases/verify", headers: {}, rawBody: Buffer.alloc(32769) });
   assert.equal(result.status, 413);
-  assert.deepEqual(await result.json(), { error: "request-too-large" });
-  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.deepEqual(result.body, { error: "request-too-large" });
+  assert.equal(result.headers["Cache-Control"], "no-store");
 });
 
-test("Functions truncated JSON sample does not reflect its request secret", async () => {
-  const result = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" },
-    body: '{"purchaseToken":"synthetic-redaction-marker"' });
-  const body = await result.text();
-  assert.ok(result.status >= 400);
-  assert.equal(body.includes("synthetic-redaction-marker"), false);
-});
-
-for (const [path, method] of [["/v1/paid-catalog", "GET"], ["/v1/paid-unlocks", "POST"],
+for (const [path, method] of [["/v1/account-binding", "POST"], ["/v1/checkout-intents", "POST"],
+  ["/v1/purchases/verify", "POST"], ["/v1/paid-wallet", "GET"],
+  [`/v1/checkout-intents/${"a".repeat(64)}/status`, "GET"], ["/v1/paid-catalog", "GET"], ["/v1/paid-unlocks", "POST"],
   [`/v1/paid-unlocks/${"a".repeat(64)}`, "GET"], ["/v1/paid-entitlements", "GET"]] as const) {
-  test(`new paid route remains fail-closed at real Functions entry: ${path}`, async () => {
-    const url = `http://127.0.0.1:5001/demo-nospace-wallet/us-central1/walletApi${path}`;
-    const result = await fetch(url, { method, headers: { "content-type": "application/json", authorization: "Bearer synthetic-only" }, ...(method === "POST" ? { body: "{}" } : {}) });
-    assert.equal(result.status, 503); assert.deepEqual(await result.json(), { error: "service-not-configured" });
-    assert.equal(result.headers.get("cache-control"), "no-store"); assert.equal(result.headers.has("access-control-allow-origin"), false);
+  test(`retired adapter has no financial composition: ${path}`, async () => {
+    const result = await dispatchHttp({ method, path, headers: {}, rawBody: Buffer.from(method === "POST" ? "{}" : "") });
+    assert.equal(result.status, 503); assert.deepEqual(result.body, { error: "service-not-configured" });
+    assert.equal(result.headers["Cache-Control"], "no-store"); assert.equal(result.headers["Access-Control-Allow-Origin"], undefined);
   });
 }
 

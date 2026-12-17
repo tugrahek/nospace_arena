@@ -1,18 +1,15 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AuthenticationError, AuthenticationUnavailableError, requireGooglePrincipal } from "./auth.js";
 import type { TokenVerifier } from "./auth.js";
-import { createCheckoutIntent, getOrCreateAccountBinding } from "./account_binding.js";
 import { ApiError, exactBody, MAX_AUTH_BYTES, MAX_BODY_BYTES, response, validateApiConfiguration } from "./api_contracts.js";
 import type { ApiConfiguration, ApiRequest, ApiResponse, LimitBucket } from "./api_contracts.js";
 import { takeApiLimit } from "./api_limits.js";
-import { COIN_PACKS, requireCoinPack } from "./catalog.js";
+import { COIN_PACKS } from "./catalog.js";
 import { isOpaqueId, VerificationError } from "./verification_contracts.js";
-import { PurchaseCreditService } from "./purchase_credit_service.js";
-import { PaidUnlockService } from "./paid_unlock_service.js";
+import type { PurchaseCreditService } from "./purchase_credit_service.js";
 import { SpendingError, unlockRequest } from "./spending_contracts.js";
-import { getPaidCatalog, getPaidEntitlements } from "./paid_queries.js";
-import { projectCatalog, projectEntitlements, projectResult } from "./paid_api_contracts.js";
-import { assertIntentOwner, getIntentStatus, getPaidWallet } from "./wallet_queries.js";
+import { firestoreBackend } from "./firestore_backend.js";
+import type { FinancialBackend,ApiLimiter } from "./financial_backend.js";
 
 export interface ApiDependencies {
   readonly db: Firestore;
@@ -79,11 +76,13 @@ function failure(error: unknown): ApiResponse {
 
 /** Pure transport boundary: verified Firebase principal is required on every route. */
 export function createApi(dependencies: ApiDependencies): (request: ApiRequest) => Promise<ApiResponse> {
-  const { db, auth, purchases } = dependencies;
-  const configuration = Object.freeze({ ...dependencies.configuration,
-    deployment: Object.freeze({ ...dependencies.configuration.deployment }) });
-  validateApiConfiguration(db, configuration);
-  const unlocks = new PaidUnlockService(db, configuration.deployment);
+  const {db,auth,purchases,configuration}=dependencies;
+  validateApiConfiguration(db,configuration);
+  const deployment=Object.freeze({...configuration.deployment});
+  return createBackendApi(auth,firestoreBackend(db,purchases,deployment),(p,b)=>takeApiLimit(db,p,b,dependencies.clock));
+}
+/** Internal dependency injection only; the exported Functions entry remains unconfigured. */
+export function createBackendApi(auth:TokenVerifier,backend:FinancialBackend,limit:ApiLimiter):(request:ApiRequest)=>Promise<ApiResponse>{
   return async (request) => {
     try {
       if (!Buffer.isBuffer(request.rawBody)) throw new ApiError(400, "invalid-request");
@@ -98,29 +97,9 @@ export function createApi(dependencies: ApiDependencies): (request: ApiRequest) 
       if (request.method === "GET" && request.rawBody.length) throw new ApiError(400, "invalid-request");
       const body = request.method === "GET" ? {} : exactBody(request.rawBody, selected.fields);
       validatePayload(body, selected.bucket);
-      await takeApiLimit(db, principal, selected.bucket, dependencies.clock);
-      if (selected.kind === "paid-catalog") return response(200, projectCatalog(await getPaidCatalog(db, principal, configuration.deployment)));
-      if (selected.kind === "paid-entitlements") return response(200, projectEntitlements(await getPaidEntitlements(db, principal, configuration.deployment), principal.uid, configuration.deployment.environment));
-      if (selected.kind === "paid-unlock") return response(200, projectResult(await unlocks.purchase(principal, body), principal.uid, configuration.deployment.environment));
-      if (selected.kind === "paid-receipt") {
-        const result = await unlocks.getReceipt(principal, selected.id!);
-        if (result === null) throw new ApiError(404, "not-found");
-        return response(200, projectResult(result, principal.uid, configuration.deployment.environment));
-      }
-      if (selected.kind === "intent-status") return response(200, await getIntentStatus(db, principal, configuration.deployment, selected.id!));
-      if (selected.kind === "wallet") return response(200, await getPaidWallet(db, principal, configuration.deployment));
-      if (selected.kind === "binding") return response(200, {
-        accountBinding: await getOrCreateAccountBinding(db, principal, configuration.deployment),
-      });
-      if (selected.kind === "intent") {
-        const intent = await createCheckoutIntent(db, principal, requireCoinPack(body.sku as string, 1).sku, configuration.deployment);
-        return response(200, { intentId: intent.intentId, sku: intent.sku, obfuscatedAccountId: intent.accountBinding,
-          obfuscatedProfileId: intent.intentId, expiresAt: intent.expiresAt.toDate().toISOString() });
-      }
-      const intentId = body.intentId as string;
-      const sku = body.sku as string;
-      if (await assertIntentOwner(db, principal, intentId) !== sku) throw new ApiError(400, "invalid-request");
-      return response(200, await purchases.verifyAndCredit({ authorization, intentId, sku, purchaseToken: body.purchaseToken as string }));
+      await limit(principal,selected.bucket);
+      const call={operation:selected.kind,body,authorization,...(selected.id===undefined?{}:{id:selected.id})};
+      return response(200,await backend.execute(principal,call));
     } catch (error) { return failure(error); }
   };
 }

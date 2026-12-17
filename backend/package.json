@@ -17,7 +17,7 @@
     "test:credit": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:credit:run\"",
     "test:verification:run": "node --test --test-concurrency=1 dist/test/account_binding.test.js dist/test/token_store.test.js dist/test/purchase_credit_service.test.js",
     "test:verification": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:verification:run\"",
-    "test": "npm run build && npm run test:unit && npm run test:rules && npm run test:credit && npm run test:verification && npm run test:consumption && npm run test:funding && npm run test:spending && npm run test:api",
+    "test": "npm run build && npm run test:unit && npm run test:controlled-ingress && npm run test:rules && npm run test:credit && npm run test:verification && npm run test:consumption && npm run test:funding && npm run test:spending && npm run test:api",
     "test:api:run": "node --test --test-concurrency=1 dist/test/api_limits.test.js dist/test/api.test.js dist/test/functions.test.js dist/test/http_transport_review.test.js dist/test/paid_api.test.js dist/test/http_transport_api.test.js",
     "test:api": "firebase emulators:exec --project demo-nospace-wallet --only firestore,functions --config firebase.json \"npm run test:api:run\"",
     "test:consumption:run": "node --test --test-concurrency=1 dist/test/consumption_outbox.test.js dist/test/consumption_worker.test.js",
@@ -26,7 +26,8 @@
     "test:funding": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:funding:run\"",
     "test:spending:run": "node --test --test-concurrency=1 dist/test/paid_unlock.test.js",
     "test:spending": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:spending:run\"",
-    "test:transport:unit": "node --test dist/test/http_transport.test.js"
+    "test:transport:unit": "node --test dist/test/http_transport.test.js",
+    "test:controlled-ingress": "node --test --test-concurrency=1 dist/test/controlled_ingress.test.js"
   },
   "dependencies": {
     "firebase-admin": "14.5.0",

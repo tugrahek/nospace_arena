@@ -13,6 +13,12 @@ const db = emulatorDatabase();
 beforeEach(clearEmulator); after(() => db.terminate());
 const configuration = { mode: "local-test" as const, deployment };
 
+test("legacy HTTP composition rejects authority injection before provider or financial work",async t=>{
+ const counts={play:0,key:0,credit:0},before=await financeSnapshot(db),{port}=await listen(t,api(counts));
+ envelope(await wire(port,request("/v1/paid-unlocks",JSON.stringify({...unlock(),backend:"relational"}))),400);
+ assert.deepEqual(await financeSnapshot(db),before);assert.deepEqual(counts,{play:0,key:0,credit:0});
+});
+
 /** The client watchdog must exceed the actual server deadline, including transaction contention. */
 const wire = (port: number, bytes: Buffer | string): Promise<string> => rawWire(port, bytes, false, TRANSPORT_LIMITS.handlerMs + 1000);
 

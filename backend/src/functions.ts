@@ -25,8 +25,9 @@ export async function dispatchHttp(request: ApiRequest,
   catch { return response(503, { error: "temporarily-unavailable" }, 5); }
 }
 
-/** Deliberately closed until a separately approved real Admin/Play/KMS composition exists. */
-export const walletApi = onRequest({ cors: false, timeoutSeconds: 120, maxInstances: 2, concurrency: 10 }, async (req, res) => {
+/** Retired ingress: omitted locally/from future deployments; existing resources require P2 isolation. */
+export const walletApi = onRequest({ omit: true, invoker: "private", ingressSettings: "ALLOW_INTERNAL_ONLY",
+  cors: false, timeoutSeconds: 120, maxInstances: 2, concurrency: 10 }, async (req, res) => {
   const result = await dispatchHttp(normalizeNativeRequest({ method: req.method, path: req.url, headers: req.headers, rawBody: req.rawBody }, req.httpVersion));
   res.set(result.headers).status(result.status).json(result.body);
 });
