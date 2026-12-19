@@ -99,6 +99,12 @@ contains no secrets and its complete digest is bound to an operator-only SQL mar
 Hashes identify configuration; actual workload/session identity and source
 provenance remain mandatory.
 
+The target must be a dedicated, owner-approved `nospace-stg-*` project. Preserve
+existing test projects and their Firebase resources unchanged; they are not this
+deployment target. The project-ID contract is unchanged. The example project,
+test identities, digests and hostname are placeholders, not created resources.
+The region remains a proposal until locations and owner approval are verified.
+
 `staging-infrastructure.ps1 -ConfigPath <private-file> -OutputDirectory <new-ignored-directory>`
 renders Run v2 JSON (the template uses JSON syntax valid in YAML1.2), private SQL,
 VPC/private services access, HTTPS edge, IAM deltas, KMS, alerts and ordered REST
@@ -144,8 +150,12 @@ switches the default production entry to staging.
 
 No resources are created by the local definitions. SQL is defined with activation
 policy NEVER; it must be deliberately awakened under separate authority for
-bootstrap or an approved session. Cloud Run uses min0/max1 and request-based CPU;
-its app additionally refuses configuration after the approved session expiry.
+bootstrap or an approved session. Cloud Run uses Gen2, concurrency8, min0/max1
+at both service and revision levels, and explicit `cpuIdle:true` on both containers.
+The app has1vCPU/1GiB and the private SQL Proxy has1vCPU/256MiB: the cost model
+must account for **2vCPU and1.25GiB per active instance**. Fractional proxy CPU is
+not used. The offline bundle validator rejects CPU/memory/billing drift before
+any deployment. The app additionally refuses configuration after session expiry.
 Expiry prevents application use; it does not close the edge, stop SQL or stop
 charges. The owner must execute the reviewed close sequence: default-deny edge,
 drain/retain outcomes, verify backup/key recovery, then stop SQL. Wake/sleep and
@@ -158,6 +168,23 @@ cost. The prior always-running estimate is not an on-demand cost guarantee; exac
 regional SKUs, active hours, retained bytes and residual charges require owner
 approval before provisioning. Cloud SQL managed PostgreSQL patch/flags/role
 compatibility remain unverified and cannot inherit frozen diagnostic acceptance.
+
+Gen2 resource rules and request allocation follow the official
+[CPU requirements](https://docs.cloud.google.com/run/docs/configuring/services/cpu)
+and [ResourceRequirements contract](https://docs.cloud.google.com/run/docs/reference/rest/v2/Container).
+With explicit resource limits, `cpuIdle:true` preserves request-based allocation;
+startup and shutdown are also billable. Sidecar CPU and memory count toward usage.
+
+For billed instance-seconds `S`, the compute estimate is
+`S * (2 * regional_vCPU_second_rate + 1.25 * regional_GiB_second_rate)` plus
+request fees and the other services above. At the public default USD request-based
+rates checked on2026-12-19 ($0.000024/vCPU-second and $0.0000025/GiB-second),
+one fully billed instance-hour is approximately$0.18405 before request fees,
+free-tier credits, taxes, network or retained-resource charges. This is a reference,
+not an approved regional quote or spending cap. Price the selected region and
+session duration explicitly; do not retain the invalid0.25vCPU proxy assumption.
+See [Cloud Run pricing](https://cloud.google.com/run/pricing) and
+[billing settings](https://docs.cloud.google.com/run/docs/configuring/billing-settings).
 
 ## Monitoring and recovery preparation
 

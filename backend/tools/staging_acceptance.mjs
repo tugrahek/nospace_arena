@@ -6,6 +6,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseStagingConfig, parseStagingRecoveryConfig, stagingConfigDigest } from '../dist/src/staging/config.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const RUN_LIMITS = Object.freeze({ app: { cpu: '1', memory: '1Gi' }, 'sql-proxy': { cpu: '1', memory: '256Mi' } });
+
+/** Bind the Gen2 resource and request-billing policy to the reviewed two-container cost model. */
+function validateRunResources(service) {
+  assert.equal(service.template.executionEnvironment, 'EXECUTION_ENVIRONMENT_GEN2');
+  assert.deepEqual(service.template.containers.map(c => c.name), Object.keys(RUN_LIMITS));
+  for (const container of service.template.containers) {
+    assert.deepEqual(container.resources.limits, RUN_LIMITS[container.name]);
+    assert.equal(container.resources.cpuIdle, true);
+  }
+}
+
 /** Fingerprint immutable financial schema files without opening any database or credentials. */
 export function schemaDigest() {
   const names = ['001_financial_core.sql', '002_financial_guards.sql', '003_financial_lifecycle.sql',
@@ -25,14 +37,16 @@ export function loadConfig(path, purpose = 'active') {
 export function validateBundle(path) {
   const get = name => JSON.parse(readFileSync(resolve(path, name), 'utf8'));
   const service = get('run-service.json'), sql = get('sql-instance.json'), edge = get('armor-policy.json');
+  validateRunResources(service);
   assert.equal(service.ingress, 'INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER');
   assert.equal(service.defaultUriDisabled, true); assert.equal(service.invokerIamDisabled, true);
   assert.equal(service.scaling.minInstanceCount, 0); assert.equal(service.scaling.maxInstanceCount, 1);
-  assert.equal(service.template.scaling.maxInstanceCount, 1);
+  assert.equal(service.template.scaling.minInstanceCount, 0); assert.equal(service.template.scaling.maxInstanceCount, 1);
   assert.equal(service.template.vpcAccess.egress, 'PRIVATE_RANGES_ONLY');
   assert.deepEqual(service.template.containers[0].dependsOn, ['sql-proxy']);
   assert.ok(service.template.containers[1].args.includes('--address=127.0.0.1'));
   assert.ok(service.template.containers[1].args.includes('--auto-iam-authn'));
+  assert.ok(service.template.containers[1].args.includes('--private-ip'));
   assert.equal(sql.settings.ipConfiguration.ipv4Enabled, false);
   assert.equal(sql.settings.activationPolicy, 'NEVER'); assert.equal(sql.settings.deletionProtectionEnabled, true);
   assert.equal(sql.settings.backupConfiguration.pointInTimeRecoveryEnabled, true);
