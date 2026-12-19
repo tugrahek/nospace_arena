@@ -1,0 +1,15 @@
+{
+  "logRetentionDays": 30,
+  "backup": {"retainedBackups": 14, "walDays": 7, "maximumAgeHours": 26, "proposedRpoMinutes": 15, "proposedRtoHours": 4},
+  "sessionMaximumHours": 12,
+  "financialAcceptance": {"lifetimeMiB": 512, "ssiPercent": 95, "poolMs": 1000, "overallMs": 30000, "transactionMs": 25000, "lockMs": 5000,
+    "fixtureMs": [120000, 125000, 600000], "nodeMs": 2400000, "parentMs": 2460000, "fencedReservations": 97},
+  "alerts": [
+    {"displayName": "Staging fixed unavailable event", "combiner": "OR", "conditions": [{"displayName": "Runtime unavailable", "conditionMatchedLog": {"filter": "resource.type=\"cloud_run_revision\" AND jsonPayload.component=\"isolated-staging\" AND jsonPayload.event=\"unavailable\""}}], "alertStrategy": {"notificationRateLimit": {"period": "300s"}, "autoClose": "1800s"}},
+    {"displayName": "Staging 5xx response", "combiner": "OR", "conditions": [{"displayName": "Application 5xx", "conditionMatchedLog": {"filter": "resource.type=\"cloud_run_revision\" AND jsonPayload.component=\"isolated-staging\" AND jsonPayload.statusClass=5"}}], "alertStrategy": {"notificationRateLimit": {"period": "300s"}, "autoClose": "1800s"}},
+    {"displayName": "Staging SQL disk reserve", "combiner": "OR", "conditions": [{"displayName": "Disk utilization", "conditionThreshold": {"filter": "resource.type=\"cloudsql_database\" AND metric.type=\"cloudsql.googleapis.com/database/disk/utilization\"", "comparison": "COMPARISON_GT", "thresholdValue": 0.7, "duration": "60s", "aggregations": [{"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_MAX"}]}}], "alertStrategy": {"autoClose": "1800s"}}
+  ],
+  "ownerAcceptanceRequired": ["notification channels", "backup-age and PITR/restore evidence", "platform-log sensitive-field policy", "on-demand close procedure", "key retention", "regional cost quote"],
+  "automaticDeletion": false,
+  "automaticFinancialRetry": false
+}

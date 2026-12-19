@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { metrics,transaction } from "./connection.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { opaque,WORKER_LIMITS } from "./lifecycle_contracts.js";
 import { VerificationError } from "../verification_contracts.js";
 export interface Lease{readonly purchaseId:string;readonly uid:string;readonly token:string;readonly generation:number;readonly reconciliationOnly:boolean;readonly revision:number}
-const claims=new WeakMap<object,FinancialDatabase>();
+const claims=new WeakMap<object,FinancialSession>();
 /** Claims are process-local capabilities issued only after a confirmed durable claim commit. */
 export class RelationalOutbox{
-  constructor(readonly db:FinancialDatabase,private readonly jitter:()=>number=Math.random){}
+  constructor(readonly db:FinancialSession,private readonly jitter:()=>number=Math.random){}
   /** Read-only candidate enumeration; ownership and timing are rechecked by claim. */
   async due(limit:number):Promise<readonly string[]>{
     if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new VerificationError('invalid-request');

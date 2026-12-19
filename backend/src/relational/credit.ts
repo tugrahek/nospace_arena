@@ -6,7 +6,7 @@ import { CreditError } from "../credit.js";
 import type { TrustedPurchaseResult, CreditResult } from "../credit.js";
 import { timestamp } from "../spending_contracts.js";
 import { purchaseIdentity } from "../purchase_identity.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { metrics, transaction } from "./connection.js";
 import { reserve, execute, timedWrite } from "./repository.js";
 import { now } from "./contracts.js";
@@ -34,7 +34,7 @@ function checkedResult(value: unknown, id: string): CreditResult {
   return r;
 }
 /** Credit + source + immutable ledger + outbox + original result commit together. */
-export async function credit(db: FinancialDatabase, principal: WalletPrincipal, verified: TrustedPurchaseResult) {
+export async function credit(db: FinancialSession, principal: WalletPrincipal, verified: TrustedPurchaseResult) {
   const input = snapshot(principal,verified); const m = metrics(); const start = performance.now();
   try {
     const reservation = await reserve(db,m,input.uid,"credit",input.id,input.identity);

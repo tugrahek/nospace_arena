@@ -6,6 +6,7 @@ import type { ApiRequest, ApiResponse } from "./api_contracts.js";
 import { strictJson } from "./strict_json.js";
 
 export type HttpHandler = (request: ApiRequest) => Promise<ApiResponse>;
+export type ReadinessProbe = () => Promise<boolean>;
 export const TRANSPORT_LIMITS = Object.freeze({ headerBytes: 16 * 1024, headerCount: 100,
   headersMs: 5000, bodyMs: 15000, handlerMs: 30000, idleMs: 5000, shutdownMs: 8000, connections: 128, handlers: 128 });
 export interface TransportTiming { readonly headersMs: number; readonly bodyMs: number; readonly handlerMs: number }
@@ -93,7 +94,7 @@ function reply(res: ServerResponse, state: Connection, result: ApiResponse): voi
 }
 
 /** Read at most 32KiB, enforce an absolute deadline and require a complete framed message. */
-function receive(req: IncomingMessage, res: ServerResponse, state: Connection, timing: TransportTiming, owner: Server, handler?: HttpHandler): void {
+function receive(req: IncomingMessage, res: ServerResponse, state: Connection, timing: TransportTiming, owner: Server, handler?: HttpHandler, readiness?: ReadinessProbe): void {
   clearTimeout(state.timer); state.response = res;
   const reject = (result: ApiResponse): void => { req.pause(); reply(res, state, result); };
   state.timer = setTimeout(() => reject(invalid()), timing.bodyMs);
@@ -115,27 +116,31 @@ function receive(req: IncomingMessage, res: ServerResponse, state: Connection, t
     clearTimeout(state.timer);
     state.timer = setTimeout(() => reply(res, state, response(503, { error: "temporarily-unavailable" }, 5)), timing.handlerMs);
     // Yield past parser processing of this packet: malformed pipelined framing cannot dispatch.
-    setImmediate(() => { void dispatch(req, res, body, state, owner, handler).catch(() => reject(failure(undefined))); });
+    setImmediate(() => { void dispatch(req, res, body, state, owner, handler, readiness).catch(() => reject(failure(undefined))); });
   });
 }
 
 /** Reuse the injected createApi handler; the shipped entry never installs production adapters. */
-async function dispatch(req: IncomingMessage, res: ServerResponse, body: Buffer, state: Connection, owner: Server, handler?: HttpHandler): Promise<void> {
+async function dispatch(req: IncomingMessage, res: ServerResponse, body: Buffer, state: Connection, owner: Server, handler?: HttpHandler, readiness?: ReadinessProbe): Promise<void> {
   if (state.blocked || req.destroyed && !req.complete || res.destroyed) return;
   if (req.method === "GET" && req.url === "/healthz") { reply(res, state, response(200, { status: "ok" })); return; }
-  if (req.method === "GET" && req.url === "/readyz") { reply(res, state, response(503, { error: "service-not-configured" }, 5)); return; }
-  if (!handler) { reply(res, state, response(503, { error: "service-not-configured" }, 5)); return; }
+  const probing = req.method === "GET" && req.url === "/readyz";
+  if (probing ? !readiness : !handler) { reply(res, state, response(503, { error: "service-not-configured" }, 5)); return; }
   const slot = acquireHandler(owner);
   if (!slot) { reply(res, state, response(503, { error: "temporarily-unavailable" }, 5)); return; }
   state.dispatched = true;
   try {
-    const result = await handler({ method: req.method ?? "", path: req.url ?? "", headers: req.headers, rawBody: body });
+    if (probing) {
+      const ready = await readiness!().catch(() => false);
+      reply(res, state, ready ? response(200, { status: "isolated-staging-ready" }) : response(503, { error: "service-not-configured" }, 5)); return;
+    }
+    const result = await handler!({ method: req.method ?? "", path: req.url ?? "", headers: req.headers, rawBody: body });
     reply(res, state, result);
   } finally { slot.release(); }
 }
 
 /** Strict Node parser, independent of Functions Framework; optional timings are for deterministic tests. */
-export function createStandaloneServer(handler?: HttpHandler, timing: TransportTiming = TRANSPORT_LIMITS): Server {
+export function createStandaloneServer(handler?: HttpHandler, timing: TransportTiming = TRANSPORT_LIMITS, readiness?: ReadinessProbe): Server {
   for (const n of [timing.headersMs, timing.bodyMs, timing.handlerMs]) if (!Number.isSafeInteger(n) || n <= 0) throw new Error("invalid-transport-timing");
   if (!Number.isSafeInteger(TRANSPORT_LIMITS.handlers) || TRANSPORT_LIMITS.handlers <= 0) throw new Error("invalid-handler-limit");
   const states = new WeakMap<Duplex, Connection>();
@@ -145,7 +150,7 @@ export function createStandaloneServer(handler?: HttpHandler, timing: TransportT
     connectionsCheckingInterval: Math.min(timing.headersMs, 1000), keepAliveTimeout: TRANSPORT_LIMITS.idleMs }, (req, res) => {
     const state = states.get(req.socket)!;
     if (state.blocked || state.response) { socketFailure(req.socket, state); return; }
-    receive(req, res, state, timing, server, handler);
+    receive(req, res, state, timing, server, handler, readiness);
   });
   server.maxHeadersCount = 0; // Byte/count checks must see every raw header; never silently truncate.
   server.maxConnections = TRANSPORT_LIMITS.connections;

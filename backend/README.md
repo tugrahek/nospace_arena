@@ -565,3 +565,15 @@ evidence supports limited development acceptance only; deployed transport/IAM an
 IA-SEC-01 production remediation remain unproven.
 Do not activate real purchases or treat the prepared, unbuilt Dockerfile as a
 deployed/verified container. All existing financial and production blockers remain.
+
+## Local staging infrastructure candidate
+
+The separate staging entry, offline resource renderer and recovery preparations are
+documented in [staging operations](../docs/backend-staging-operations.md).
+Status: local empty-only publication implemented; human acceptance pending.
+SQL009 verifies approved empty provenance, writer isolation and atomic full-audited
+publication. The existing financial guard and SQL001-008 remain unchanged; an
+isolated marker cannot replace publication. Unknown/nonempty history rejects.
+Default production entry/readiness remain503. Explicit publisher renewal retains
+the publication; uncertain COMMIT requires exact lookup, never automatic retry.
+No cloud provisioning or deployed acceptance is implied.

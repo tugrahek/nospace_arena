@@ -7,7 +7,7 @@ import { VerificationError } from "../verification_contracts.js";
 import {assertGooglePrincipal} from "../auth.js";
 import type {WalletPrincipal} from "../auth.js";
 import {metrics,transaction} from "./connection.js";
-import type {FinancialDatabase} from "./connection.js";
+import type {FinancialSession} from "./connection.js";
 async function currentAccount(c:PoolClient,uid:string){
   const r=(await c.query(`SELECT a.*,CASE WHEN a.status='active' AND (
    EXISTS(SELECT FROM finance.refund_authorizations auth WHERE auth.uid=$1 AND NOT EXISTS(SELECT FROM finance.refund_events f WHERE f.id=auth.id)) OR
@@ -46,6 +46,6 @@ export async function entitlements(c:PoolClient,uid:string){
   validateLifecycleProjection(result);return result;
 }
 /** Public diagnostic reader derives owner from a verified principal; reads never repair state. */
-export async function queryEntitlements(db:FinancialDatabase,principal:WalletPrincipal){
+export async function queryEntitlements(db:FinancialSession,principal:WalletPrincipal){
   assertGooglePrincipal(principal);return transaction(db,metrics(),c=>entitlements(c,principal.uid),true);
 }

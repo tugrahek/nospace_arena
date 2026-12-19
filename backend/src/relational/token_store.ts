@@ -4,7 +4,7 @@ import { ANDROID_PACKAGE } from "../catalog.js";
 import type { KeyWrapper,TokenContext } from "../token_store.js";
 import { VerificationError } from "../verification_contracts.js";
 import { metrics,transaction } from "./connection.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { opaque } from "./lifecycle_contracts.js";
 export interface Envelope {readonly format:2;readonly ciphertext:string;readonly nonce:string;readonly tag:string;readonly wrappedDek:string;readonly keyVersion:string}
 const aad=(c:TokenContext,i:string)=>Buffer.from(JSON.stringify(["nospace.purchase-token",2,c.purchaseId,c.uid,c.packageName,c.sku,c.environment,i]));
@@ -36,7 +36,7 @@ export async function decryptToken(value:Envelope,c:TokenContext,intent:string,k
   }catch{throw new VerificationError("token-unavailable");}finally{dek?.fill(0);}
 }
 /** Retains the original envelope on replay. No token deletion or key-loss fallback exists. */
-export async function persistToken(db:FinancialDatabase,c:TokenContext,intent:string,token:string,keys:KeyWrapper):Promise<void>{
+export async function persistToken(db:FinancialSession,c:TokenContext,intent:string,token:string,keys:KeyWrapper):Promise<void>{
   const existing=await transaction(db,metrics(),async client=>(await client.query("SELECT envelope FROM finance.protected_tokens WHERE uid=$1 AND id=$2",[c.uid,c.purchaseId])).rows[0]?.envelope as Envelope|undefined,true);
   if(existing){if(await decryptToken(existing,c,intent,keys)!==token)throw new VerificationError('token-unavailable');return;}
   const envelope=await encryptToken(c,intent,token,keys);

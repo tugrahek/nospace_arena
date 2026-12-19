@@ -4,7 +4,7 @@ import type { WalletPrincipal } from "../auth.js";
 import { spendIdentity, unlockRequest } from "../spending_contracts.js";
 import { isOpaqueId } from "../verification_contracts.js";
 import { check } from "../spending_contracts.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { metrics, transaction } from "./connection.js";
 import { reserve, execute, timedWrite } from "./repository.js";
 import { audit } from "./audit.js";
@@ -12,7 +12,7 @@ import { now } from "./contracts.js";
 import { replay } from "./receipts.js";
 
 /** New outcomes always audit synchronously; replay never re-executes the financial command. */
-export async function spend(db: FinancialDatabase, principal: WalletPrincipal, input: unknown) {
+export async function spend(db: FinancialSession, principal: WalletPrincipal, input: unknown) {
   assertGooglePrincipal(principal); const request = unlockRequest(input); const uid = principal.uid;
   const id = spendIdentity(uid, request.requestId); const m = metrics(); const start = performance.now();
   try {
@@ -27,7 +27,7 @@ export async function spend(db: FinancialDatabase, principal: WalletPrincipal, i
   } finally { m.totalMs = performance.now() - start; }
 }
 /** Read-only reconciliation. A missing receipt never releases a durable reservation. */
-export async function lookup(db: FinancialDatabase, principal: WalletPrincipal, requestId: string) {
+export async function lookup(db: FinancialSession, principal: WalletPrincipal, requestId: string) {
   assertGooglePrincipal(principal); check(isOpaqueId(requestId)); const uid = principal.uid;
   const m = metrics();
   return transaction(db,m,async (c) => {

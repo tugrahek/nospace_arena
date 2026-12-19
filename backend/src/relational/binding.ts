@@ -9,7 +9,7 @@ import { verifyPlayResponse } from "../play_verifier.js";
 import { VerificationError } from "../verification_contracts.js";
 import { purchaseIdentity } from "../purchase_identity.js";
 import { metrics,transaction } from "./connection.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { now } from "./contracts.js";
 import { opaque } from "./lifecycle_contracts.js";
 import { persistToken } from "./token_store.js";
@@ -17,7 +17,7 @@ import { credit } from "./credit.js";
 interface Intent {id:string;uid:string;binding:string;sku:string;created_sec:number;created_nano:number;expires_sec:number;expires_nano:number;purchase_id:string|null}
 /** Local diagnostic composition only; no exported Function, scheduler or financial HTTP route. */
 export class RelationalPurchases{
-  constructor(private readonly db:FinancialDatabase,private readonly play:Pick<PlayClient,"getPurchase">,private readonly keys:KeyWrapper){}
+  constructor(private readonly db:FinancialSession,private readonly play:Pick<PlayClient,"getPurchase">,private readonly keys:KeyWrapper){}
   /** One immutable binding per verified owner, including concurrent issuance. */
   async binding(principal:WalletPrincipal):Promise<string>{
     assertGooglePrincipal(principal);const candidate=randomBytes(32).toString("hex");

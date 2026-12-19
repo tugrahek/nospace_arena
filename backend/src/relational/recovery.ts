@@ -3,11 +3,11 @@ import { performance } from "node:perf_hooks";
 import { timedWrite } from "./repository.js";
 import type { Command } from "./contracts.js";
 import { metrics,transaction } from "./connection.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { opaque } from "./lifecycle_contracts.js";
 
 /** Explicit internal reconciliation. Never calls an executor or releases from receipt absence alone. */
-export async function recover(db: FinancialDatabase, command: Command) {
+export async function recover(db: FinancialSession, command: Command) {
   opaque(command.id);opaque(command.token);
   const m=metrics();const replacement=randomBytes(32).toString("hex");const start=performance.now();
   try {

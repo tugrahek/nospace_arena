@@ -1,9 +1,10 @@
+import type { FinancialSession } from "./connection.js";
 import type { PoolClient } from "pg";
 import type { WalletPrincipal } from "../auth.js";
 import type { FinancialBackend,FinancialCall } from "../financial_backend.js";
 import type { PlayClient } from "../play_client.js";
 import type { KeyWrapper } from "../token_store.js";
-import { FinancialDatabase,transaction,metrics } from "./connection.js";
+import { transaction,metrics } from "./connection.js";
 import { RelationalPurchases } from "./binding.js";
 import { spend,lookup } from "./spend.js";
 import { entitlements } from "./projections.js";
@@ -14,7 +15,7 @@ import { CreditError } from "../credit.js";
 import { resultV1,entitlementsV1,catalogV1,walletV1 } from "./api_projection.js";
 /** Guard inside EVERY runtime transaction, after BEGIN and before reservation/body work.
  * A write guard locks the same account as refund/recovery, preventing TOCTOU conversion failures. */
-export function compatibleDatabase(db:FinancialDatabase,uid:string):FinancialDatabase{
+export function compatibleDatabase(db:FinancialSession,uid:string):FinancialSession{
  return new Proxy(db,{get(target,key){
   if(key!=="connect"){const v=Reflect.get(target,key);return typeof v==="function"?v.bind(target):v;}
   return async(m:ReturnType<typeof metrics>)=>{
@@ -38,7 +39,7 @@ async function wallet(c:PoolClient,uid:string){
  const last=(await c.query("SELECT sec::text,nano::text FROM finance.ledger WHERE uid=$1 ORDER BY version DESC LIMIT 1",[uid])).rows[0];
  return walletV1({paidBalance:integer(a.balance,true),version:integer(a.wallet_version),status:a.status,updatedAt:last?iso(last.sec,last.nano):null});
 }
-async function status(db:FinancialDatabase,p:WalletPrincipal,id:string){
+async function status(db:FinancialSession,p:WalletPrincipal,id:string){
  const result=await transaction(db,metrics(),async c=>{
   const i=(await c.query("SELECT * FROM finance.intents WHERE uid=$1 AND id=$2",[p.uid,id])).rows[0];
   if(!i)return null;
@@ -51,7 +52,7 @@ async function status(db:FinancialDatabase,p:WalletPrincipal,id:string){
  },true);
  if(!result)throw new ApiError(404,"not-found");return result;
 }
-async function dispatch(db:FinancialDatabase,p:WalletPrincipal,call:FinancialCall,play:Pick<PlayClient,"getPurchase">,keys:KeyWrapper):Promise<unknown>{
+async function dispatch(db:FinancialSession,p:WalletPrincipal,call:FinancialCall,play:Pick<PlayClient,"getPurchase">,keys:KeyWrapper):Promise<unknown>{
  const purchases=new RelationalPurchases(db,play,keys);
  switch(call.operation){
   case "binding":return {accountBinding:await purchases.binding(p)};
@@ -91,6 +92,6 @@ async function dispatch(db:FinancialDatabase,p:WalletPrincipal,call:FinancialCal
  }
 }
 /** Only composition supplies this port; no scheduler, endpoint activation, retry or second backend. */
-export function relationalBackend(db:FinancialDatabase,play:Pick<PlayClient,"getPurchase">,keys:KeyWrapper):FinancialBackend{
+export function relationalBackend(db:FinancialSession,play:Pick<PlayClient,"getPurchase">,keys:KeyWrapper):FinancialBackend{
  return {execute:(p,c)=>dispatch(compatibleDatabase(db,p.uid),p,c,play,keys)};
 }

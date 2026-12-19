@@ -1,0 +1,21 @@
+{
+  "mode": "isolated-staging",
+  "lifecycle": "on-demand",
+  "projectId": "nospace-stg-example",
+  "region": "europe-west1",
+  "service": "nospace-stg-api",
+  "sqlInstance": "nospace-stg-example:europe-west1:nospace-stg-sql",
+  "database": "p2_staging_example",
+  "runtimeServiceAccount": "nospace-stg-runtime@nospace-stg-example.iam.gserviceaccount.com",
+  "deploymentIdentity": "REPLACE_WITH_REVIEWED_DEPLOYMENT_IDENTITY",
+  "schemaDigest": "REPLACE_WITH_SQL_001_TO_009_MANIFEST_DIGEST",
+  "image": "europe-west1-docker.pkg.dev/nospace-stg-example/staging/backend@sha256:REPLACE_WITH_REVIEWED_IMAGE_DIGEST",
+  "proxyImage": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:REPLACE_WITH_REVIEWED_PROXY_DIGEST",
+  "kmsEncryptVersion": "projects/nospace-stg-example/locations/europe-west1/keyRings/nospace-stg/cryptoKeys/envelopes/cryptoKeyVersions/1",
+  "kmsDecryptVersions": ["projects/nospace-stg-example/locations/europe-west1/keyRings/nospace-stg/cryptoKeys/envelopes/cryptoKeyVersions/1"],
+  "testerCidrs": ["192.0.2.1/32"],
+  "syntheticUids": ["stg-test-example"],
+  "hostname": "staging.example.invalid",
+  "sessionExpiresAt": "REPLACE_WITH_OWNER_APPROVED_UTC_EXPIRY_WITHIN_12_HOURS",
+  "invokerExceptionApproved": false
+}

@@ -1,0 +1,36 @@
+{
+  "name": "projects/__PROJECT__/locations/__REGION__/services/__SERVICE__",
+  "description": "On-demand isolated staging; no production or payment authority",
+  "labels": {"environment": "isolated-staging", "lifecycle": "on-demand"},
+  "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+  "invokerIamDisabled": true,
+  "defaultUriDisabled": true,
+  "scaling": {"minInstanceCount": 0, "maxInstanceCount": 1},
+  "template": {
+    "serviceAccount": "__RUNTIME_IDENTITY__",
+    "executionEnvironment": "EXECUTION_ENVIRONMENT_GEN2",
+    "maxInstanceRequestConcurrency": 8,
+    "timeout": "30s",
+    "scaling": {"minInstanceCount": 0, "maxInstanceCount": 1},
+    "vpcAccess": {
+      "egress": "PRIVATE_RANGES_ONLY",
+      "networkInterfaces": [{"network": "nospace-stg", "subnetwork": "nospace-stg-run", "tags": ["nospace-stg-runtime"]}]
+    },
+    "containers": [
+      {
+        "name": "app", "image": "__IMAGE__", "dependsOn": ["sql-proxy"],
+        "ports": [{"containerPort": 8080}],
+        "resources": {"limits": {"cpu": "1", "memory": "1Gi"}, "cpuIdle": true, "startupCpuBoost": false},
+        "env": [{"name": "NOSPACE_STAGING_CONFIG", "value": "__CONFIG_JSON__"}],
+        "startupProbe": {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 5, "timeoutSeconds": 2, "failureThreshold": 12},
+        "livenessProbe": {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 30, "timeoutSeconds": 2, "failureThreshold": 3}
+      },
+      {
+        "name": "sql-proxy", "image": "__PROXY_IMAGE__",
+        "args": ["--private-ip", "--auto-iam-authn", "--address=127.0.0.1", "--port=5432", "--health-check", "--http-address=0.0.0.0", "--http-port=9090", "--structured-logs", "__SQL_INSTANCE__"],
+        "resources": {"limits": {"cpu": "0.25", "memory": "256Mi"}},
+        "startupProbe": {"httpGet": {"path": "/startup", "port": 9090}, "periodSeconds": 2, "timeoutSeconds": 1, "failureThreshold": 30}
+      }
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { metrics,transaction } from "./connection.js";
 import { timedWrite } from "./repository.js";
-import type { FinancialDatabase } from "./connection.js";
+import type { FinancialSession } from "./connection.js";
 import { identity,opaque } from "./lifecycle_contracts.js";
 import type { RefundProof } from "./lifecycle_contracts.js";
 import { now } from "./contracts.js";
@@ -48,14 +48,14 @@ export interface RefundRequery {
 interface RefundInput{uid:string;id:string;sku:string;binding:string;status:string;intent_id:string|null;envelope:Envelope|null}
 interface ProviderProof{state:string;purchaseId:string;sku:string;packageName:string;environment:string;accountBinding:string;intentId:string;
   quantity:number;refundedQuantity:number;checkedAt:string}
-async function assertIssuer(db:FinancialDatabase,issuer:PoolClient):Promise<void>{
+async function assertIssuer(db:FinancialSession,issuer:PoolClient):Promise<void>{
   try{
     const config={text:"SELECT current_database() db,current_user role,host(inet_server_addr()) host,inet_server_port() port,pg_has_role(current_user,'p1_enroller','MEMBER') authorized",query_timeout:5000};
     const r=(await issuer.query(config)).rows[0];
     if(r.db!==db.deployment.database||r.host!==db.deployment.host||r.port!==db.deployment.port||r.role!=='p1_admin'||r.authorized!==true)throw new Error();
   }catch{throw new VerificationError('review-required');}
 }
-async function readInput(db:FinancialDatabase,id:string):Promise<RefundInput>{
+async function readInput(db:FinancialSession,id:string):Promise<RefundInput>{
   opaque(id);return transaction(db,metrics(),async c=>{
     const r=(await c.query(`SELECT p.uid,p.id,p.sku,p.binding,p.status,e.intent_id,e.envelope FROM finance.purchases p
       LEFT JOIN finance.protected_tokens e ON(e.uid,e.id)=(p.uid,p.id) WHERE p.id=$1`,[id])).rows[0];
@@ -83,7 +83,7 @@ async function quarantine(issuer:PoolClient,input:RefundInput):Promise<void>{
   await issuerTransaction(issuer,async query=>{await query('SELECT finance.flag_refund_review($1,$2,$3,$4,$5,$6)',[input.uid,id,input.id,digest,t.seconds,t.nanoseconds]);});
 }
 /** Re-query before a new full-unit debit. Ambiguous/partial/missing evidence quarantines; never prorate. */
-export async function reconcileRefund(db:FinancialDatabase,issuer:PoolClient,purchaseId:string,keys:KeyWrapper,provider:RefundRequery){
+export async function reconcileRefund(db:FinancialSession,issuer:PoolClient,purchaseId:string,keys:KeyWrapper,provider:RefundRequery){
   await assertIssuer(db,issuer);
   const input=await readInput(db,purchaseId);
   if(input.status==='refunded')return {outcome:'refunded',refund:await refund(db,input.uid,identity('refund',input.id))};
@@ -96,7 +96,7 @@ export async function reconcileRefund(db:FinancialDatabase,issuer:PoolClient,pur
   return {outcome:'refunded',refund:await refund(db,input.uid,id)};
 }
 /** One exact purchase and its original grants; no retry and no inferred provider proof. */
-export async function refund(db: FinancialDatabase, uid: string, authorizationId: string) {
+export async function refund(db: FinancialSession, uid: string, authorizationId: string) {
   opaque(authorizationId);const m=metrics();const start=performance.now();
   try {
     const result=await transaction(db,m,async c=>{

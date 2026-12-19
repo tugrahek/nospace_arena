@@ -213,3 +213,17 @@ OPEN; deployed ingress/IAM verification is mandatory for P2.
 - [Firebase function lifecycle and explicit deletion](https://firebase.google.com/docs/functions/manage-functions)
 - [Functions automatic body parsing](https://docs.cloud.google.com/run/docs/write-functions)
 - [Cloud Run pricing](https://cloud.google.com/run/pricing)
+
+## Staging preparation status
+
+The optional typed readiness hook is used only by the separate staging entry and
+shares transport admission, framing deadlines and drain behavior. Without a hook,
+`/readyz` remains503. The staging hook retains the original SQL publication and
+compatibility guard; missing provenance stays503.
+The [local staging candidate](backend-staging-operations.md) now includes an
+empty-only, audited SQL publication path with separate reader/publisher roles,
+exact outcome recovery and explicit session renewal. Local SQL and isolated
+emulator checks passed; human acceptance remains pending. Unknown/nonempty
+provenance stays closed. SQL001-008 and the existing guard are unchanged.
+Resource definitions are offline only;
+no ingress/IAM, dense, production or P1 acceptance is claimed.
