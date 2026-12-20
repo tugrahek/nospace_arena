@@ -155,3 +155,45 @@ callbacks/attribution, pending payment, reconnect, process kills, account switch
 KeyStore invalidation, disk-full, backup/device transfer and TLS/network behavior.
 Signed artifact provenance and end-to-end Play/Firebase/backend acceptance remain
 release gates. No real Firebase/Play/KMS/API calls or purchase were used for these tests.
+
+## Local Android integration phase 1
+
+An immediately rejected token request now completes on the deferred request-bound
+path. The caller receives its request ID before completion, allowing the real
+coordinator to install its waiter and retire the checkout. Cancellation or account
+switching cannot let that old deferred failure finish a newer request. No HTTP
+retry, provider call, wallet mutation, acknowledgement or consumption is added.
+
+Targeted local acceptance: 192 GUT tests across fourteen relevant scripts, including
+eight new integration controls; 101 native JVM tests; eight package-audit tests.
+Coverage includes immediate token/refresh rejection, stale and duplicate callbacks,
+UNKNOWN timeouts, logout/account switching, simulated process restart, unavailable
+backend presentation, offline earned spending and unchanged production gates.
+Mock/JVM process restart evidence is not physical Android process-kill acceptance.
+Production origin stays empty and real purchases remain disabled; P1/dense and
+managed-cloud acceptance remain OPEN.
+
+Previously staged AARs do not include the current paid-journal JNI interface and
+must not be treated as current native packaging evidence. Fresh unconfigured
+debug/release AARs were built offline in a separate local workspace using existing
+dependencies. Retained old binaries were not replaced. Their new SHA-256 values are:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Debug AAR | `b9ea7a547d46e96f6605c4bfa575a23aad4413332d4cc07f27af4fdb2b7b88b6` |
+| Release AAR | `f5c6fef13e563cc594ad0052f66ca2222d5aea0e3f7ff9bfb995f67238cfb656` |
+
+Before an app export, inspect both freshly built artifacts with
+`python -B tools/verify_android_account_package.py --aar <debug-aar> --aar <release-aar> --gradle <native-build.gradle.kts> --exporter addons/NoSpaceAccount/export_plugin.gd`.
+It checks the plugin registration, minimum SDK24, required native classes/JNI names,
+absence of private Firebase string resources and exact Maven/exporter parity.
+It is a static presence audit, not bytecode equivalence, an APK/AAB manifest check,
+signature verification or device acceptance. Keep all new build/cache/temp outputs
+in the approved external artifact workspace. Do not run editor import hooks that
+download missing platform binaries; local test imports disable editor plugins only
+in their isolated copy. No dependency, SDK, cloud or provider migration is required.
+
+A current signed app export using the new AARs, complete merged manifest/dex checks,
+real Google session lifecycle, device Keystore/storage/process-kill behavior and
+end-to-end TLS/Play/backend acceptance remain separate work. This phase does not
+activate a production origin, financial API, cloud resource or paid Store action.

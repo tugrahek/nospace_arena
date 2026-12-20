@@ -164,7 +164,8 @@ func _ask_token(forced: bool) -> void:
 	if _active.is_empty() or _active.request != request: return
 	_active.token_request = token_request
 	if token_request == 0:
-		_finish(&"authentication_unavailable")
+		# Let callers register their waiter; the request fence also rejects an old deferred failure.
+		_token_timeout.call_deferred(request, token_request)
 		return
 	get_tree().create_timer(TIMEOUT_SECONDS).timeout.connect(_token_timeout.bind(request, token_request), CONNECT_ONE_SHOT)
 
