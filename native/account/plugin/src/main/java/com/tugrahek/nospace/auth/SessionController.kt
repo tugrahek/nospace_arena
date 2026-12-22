@@ -15,6 +15,9 @@ internal interface SessionPort {
     fun persistIdentity(owner: String): Boolean = false
     fun anonymous(completed: (String?) -> Unit) { completed("unavailable") }
     fun linkGoogle(stillCurrent: () -> Boolean, completed: (String?) -> Unit) { completed("unavailable") }
+    fun prepareRecovery(stillCurrent: () -> Boolean, completed: (String?, String?) -> Unit) { completed(null, "unavailable") }
+    fun confirmRecovery(candidate: String): Boolean = false
+    fun cancelRecovery() { }
 }
 
 internal class AccountEvent(val request: Long, val generation: Long, val kind: String,
@@ -36,6 +39,9 @@ internal class SessionController(private val port: SessionPort) {
     private var identityUid: String? = null
     @Volatile private var recoveryTrust: RecoveryPrincipal? = null
     private var mutation: Stamp? = null
+    private data class RecoveryChoice(val stamp: Stamp, val owner: String?, val candidate: String)
+    private var recoveryChoice: RecoveryChoice? = null
+    private var recoveryMutation: Stamp? = null
     private var pendingClears = 0
     private val clearing: Boolean get() = pendingClears > 0
     private val tokens = mutableSetOf<Stamp>()
@@ -128,6 +134,61 @@ internal class SessionController(private val port: SessionPort) {
 
     private fun identityKind() = if (port.identityLinked()) "linked_ready" else "guest_ready"
 
+    /** Authenticate an inactive candidate without replacing the guest or granting financial trust. */
+    fun prepareRecovery(request: Long, nextGeneration: Long) {
+        if (!initialized || request <= 0 || nextGeneration <= generation) return
+        generation = nextGeneration
+        invalidate()
+        if (!port.configured) { event(request, "unavailable"); return }
+        if (mutation != null || clearing) { event(request, "busy"); return }
+        val owner = identityUid
+        if (uid != null || port.currentUid() != owner || port.identityLinked()) { event(request, "identity_unavailable"); return }
+        val stamp = Stamp(epoch, generation, request)
+        mutation = stamp
+        recoveryMutation = stamp
+        port.prepareRecovery({ current(stamp) && mutation == stamp && port.currentUid() == owner }) { candidate, failure ->
+            finishRecovery(stamp, owner, candidate, failure)
+        }
+    }
+
+    private fun finishRecovery(stamp: Stamp, owner: String?, candidate: String?, failure: String?) {
+        if (mutation != stamp) return
+        mutation = null
+        recoveryMutation = null
+        if (!current(stamp)) { port.cancelRecovery(); return }
+        if (failure != null || candidate.isNullOrBlank() || port.currentUid() != owner || candidate == owner) {
+            port.cancelRecovery()
+            event(stamp.request, failure ?: "recovery_failed"); return
+        }
+        recoveryChoice = RecoveryChoice(stamp, owner, candidate)
+        sink?.invoke(AccountEvent(stamp.request, generation, "recovery_prepared", candidate))
+    }
+
+    /** A fresh explicit confirmation alone may select the prepared identity; no wallet/journal IO occurs. */
+    fun confirmRecovery(request: Long, nextGeneration: Long) {
+        if (!initialized || request <= 0 || nextGeneration <= generation) return
+        val choice = recoveryChoice
+        val valid = choice != null && current(choice.stamp) && port.currentUid() == choice.owner && uid == null
+        recoveryChoice = null
+        generation = nextGeneration
+        invalidate()
+        if (!valid || mutation != null || clearing) { port.cancelRecovery(); event(request, "recovery_failed"); return }
+        val stored = try { port.confirmRecovery(choice!!.candidate) } catch (_: Exception) { false }
+        if (!stored) { port.cancelRecovery(); event(request, "storage_unavailable"); return }
+        identityUid = choice!!.candidate
+        event(request, "recovered_ready")
+    }
+
+    /** Cancellation invalidates callbacks; an outstanding SDK mutation must still drain before reuse. */
+    fun cancelRecovery(request: Long, nextGeneration: Long) {
+        if (!initialized || request <= 0 || nextGeneration <= generation) return
+        if (recoveryChoice == null && recoveryMutation == null) return
+        generation = nextGeneration
+        invalidate()
+        port.cancelRecovery()
+        event(request, "cancelled")
+    }
+
     /** Explicit user action only. A second flow cannot overlap an old uncancellable mutation. */
     fun signIn(request: Long, expectedGeneration: Long) {
         if (!accept(request, expectedGeneration)) return
@@ -207,6 +268,7 @@ internal class SessionController(private val port: SessionPort) {
         recoveryTrust = null
         epoch++
         tokens.clear()
+        if (recoveryChoice != null) { recoveryChoice = null; port.cancelRecovery() }
         if (mutation != null && identityUid == null) port.allowRestoration(false)
         port.cancelCredentialRequest()
     }

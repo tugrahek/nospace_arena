@@ -34,7 +34,9 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
     private var activity = WeakReference<Activity>(null)
     private var cancellation: CancellationSignal? = null
     private val webClientId = resource("nospace_web_client_id")
-    private val auth: FirebaseAuth? = initializeAuth()
+    private val primary = initializeAuth()
+    private val recovery = FirebaseIdentityRecovery(context, journal, primary, executor)
+    private val auth: FirebaseAuth? get() = recovery.active()
     override val configured: Boolean get() = auth != null
 
     /** No Activity is retained after the engine detaches. */
@@ -78,7 +80,17 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
         requestGoogle(true, stillCurrent, completed)
     }
 
-    private fun requestGoogle(link: Boolean, stillCurrent: () -> Boolean, completed: (String?) -> Unit) {
+    override fun prepareRecovery(stillCurrent: () -> Boolean, completed: (String?, String?) -> Unit) {
+        requestGoogle(false, stillCurrent, { completed(null, it) }) { credential ->
+            recovery.prepare(credential, stillCurrent, completed)
+        }
+    }
+
+    override fun confirmRecovery(candidate: String): Boolean = recovery.confirm(candidate)
+    override fun cancelRecovery() = recovery.cancel()
+
+    private fun requestGoogle(link: Boolean, stillCurrent: () -> Boolean, completed: (String?) -> Unit,
+        recoveredCredential: ((com.google.firebase.auth.AuthCredential) -> Unit)? = null) {
         val owner = activity.get()
         if (!webClientId.endsWith(".apps.googleusercontent.com")) { completed("provider_unavailable"); return }
         if (auth == null || owner == null || owner.isDestroyed || owner.isFinishing) {
@@ -95,7 +107,7 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
                     override fun onResult(result: GetCredentialResponse) {
                         if (cancellation === signal) cancellation = null
                         if (!stillCurrent()) { completed("cancelled"); return }
-                        exchangeCredential(result, link, stillCurrent, completed)
+                        exchangeCredential(result, link, stillCurrent, completed, recoveredCredential)
                     }
                     override fun onError(error: GetCredentialException) {
                         if (cancellation === signal) cancellation = null
@@ -110,7 +122,7 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
     }
 
     private fun exchangeCredential(result: GetCredentialResponse, link: Boolean, stillCurrent: () -> Boolean,
-        completed: (String?) -> Unit) {
+        completed: (String?) -> Unit, recoveredCredential: ((com.google.firebase.auth.AuthCredential) -> Unit)? = null) {
         try {
             val value = result.credential
             if (value !is CustomCredential || value.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
@@ -120,11 +132,13 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
             if (!stillCurrent()) { completed("cancelled"); return }
             // Google token remains here; Firebase owns refresh credentials and persistence.
             val credential = GoogleAuthProvider.getCredential(google.idToken, null)
-            val user = auth!!.currentUser
+            if (recoveredCredential != null) { recoveredCredential(credential); return }
+            val session = auth!!
+            val user = session.currentUser
             val task = if (link) {
                 if (user == null) { completed("identity_unavailable"); return }
                 user.linkWithCredential(credential)
-            } else auth.signInWithCredential(credential)
+            } else session.signInWithCredential(credential)
             task.addOnCompleteListener(executor) {
                 val code = (it.exception as? FirebaseAuthException)?.errorCode
                 completed(when {

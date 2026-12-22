@@ -63,12 +63,17 @@ func _assert_composition(panel: Control, viewport: SubViewport) -> void:
 	assert_eq(scroll.vertical_scroll_mode, ScrollContainer.SCROLL_MODE_AUTO if overflow else ScrollContainer.SCROLL_MODE_DISABLED)
 	if not overflow: assert_eq(scroll.scroll_vertical, 0, "fitting content is a single page")
 	var previous_end: float = center.global_position.y
+	var inactive_recovery: Array[Control] = [center.get_node("AccountRow/RecoveryChoice/Explanation"),
+		center.get_node("AccountRow/RecoveryChoice/ConfirmButton"), center.get_node("AccountRow/CancelRecoveryButton")]
 	for section: String in ["Title", "Rows", "ControlsRow", "LanguageRow"]:
 		var node: Control = center.get_node(section)
 		assert_true(center.get_global_rect().grow(0.1).encloses(node.get_global_rect()), "section stays in content")
 		assert_gte(node.global_position.y + 0.1, previous_end, "original section order")
 		previous_end = node.get_global_rect().end.y
 	for control: Control in panel.find_children("*", "Control", true, false):
+		if inactive_recovery.has(control):
+			assert_false(control.is_visible_in_tree(), "Unconfirmed recovery controls stay hidden")
+			continue
 		if control is Button or control is HSlider or control is Label:
 			await _assert_control(control, panel, viewport)
 	assert_true(center.get_node("ControlsRow/Segment") is HBoxContainer)

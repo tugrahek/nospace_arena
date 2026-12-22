@@ -13,6 +13,18 @@ func link_google(request: int, generation: int) -> void:
 	if _plugin != null:
 		_plugin.linkGoogle(request, generation)
 
+## Existing-account recovery is separate from same-UID linking and legacy financial sign-in.
+func prepare_recovery(request: int, generation: int) -> void:
+	if _plugin != null: _plugin.prepareRecovery(request, generation)
+
+## The native prepared candidate cannot be chosen by an engine-supplied UID.
+func confirm_recovery(request: int, generation: int) -> void:
+	if _plugin != null: _plugin.confirmRecovery(request, generation)
+
+## Invalidate a prepared choice or in-flight chooser without changing the guest.
+func cancel_recovery(request: int, generation: int) -> void:
+	if _plugin != null: _plugin.cancelRecovery(request, generation)
+
 ## Returns false without instantiating JNI on non-Android platforms.
 func is_native_available() -> bool:
 	return OS.get_name() == "Android" and Engine.has_singleton("NoSpaceAccount")

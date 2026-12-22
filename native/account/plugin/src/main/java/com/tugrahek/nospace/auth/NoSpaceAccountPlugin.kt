@@ -66,6 +66,11 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun ensureGuest(request: Long, generation: Long) = onMain { it.ensureGuest(request, generation) }
     /** Explicit same-UID link; collisions leave the current identity untouched. */
     @UsedByGodot fun linkGoogle(request: Long, generation: Long) = onMain { it.linkGoogle(request, generation) }
+    /** Prepare an existing account without changing the active identity. */
+    @UsedByGodot fun prepareRecovery(request: Long, generation: Long) = onMain { it.prepareRecovery(request, generation) }
+    /** Settings confirmation selects metadata only; purchase recovery authority remains closed. */
+    @UsedByGodot fun confirmRecovery(request: Long, generation: Long) = onMain { it.confirmRecovery(request, generation) }
+    @UsedByGodot fun cancelRecovery(request: Long, generation: Long) = onMain { it.cancelRecovery(request, generation) }
     /** Must be invoked by a deliberate user action, never startup. */
     @UsedByGodot fun signIn(request: Long, generation: Long) = onMain { it.signIn(request, generation) }
     /** Advances generation before any asynchronous provider cleanup. */

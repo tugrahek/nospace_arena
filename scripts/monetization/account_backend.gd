@@ -12,6 +12,18 @@ func ensure_guest(request: int, generation: int) -> void:
 func link_google(request: int, generation: int) -> void:
 	account_event.emit(request, generation, &"unavailable", "", "")
 
+## Prepares a separate existing-account candidate without replacing the active identity.
+func prepare_recovery(request: int, generation: int) -> void:
+	account_event.emit(request, generation, &"unavailable", "", "")
+
+## Selects only the previously prepared candidate after explicit user confirmation.
+func confirm_recovery(request: int, generation: int) -> void:
+	account_event.emit(request, generation, &"unavailable", "", "")
+
+## Cancels selection and invalidates callbacks without erasing local journals.
+func cancel_recovery(request: int, generation: int) -> void:
+	account_event.emit(request, generation, &"cancelled", "", "")
+
 ## Restores metadata without showing sign-in UI.
 func initialize(request: int, generation: int) -> void:
 	account_event.emit(request, generation, &"unavailable", "", "")

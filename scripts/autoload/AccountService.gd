@@ -27,6 +27,7 @@ var _identity_uid: String = ""
 var _identity_linked: bool = false
 var _identity_request: int = 0
 var _identity_status: StringName = &"local_only"
+var _recovery_candidate: String = ""
 var _guest_attempts: int = 0
 var _guest_enabled: bool = true
 var _retry_timer: Timer
@@ -92,9 +93,52 @@ func identity_busy() -> bool:
 	return _identity_request != 0
 
 
+## A prepared candidate requires a new explicit choice; it is never restored after restart.
+func recovery_prepared() -> bool:
+	return not _recovery_candidate.is_empty()
+
+
+## Once confirmation is dispatched, its accepted result must drain even if Settings closes.
+func recovery_cancellable() -> bool:
+	return _pending.get(_identity_request, &"") == &"prepare_recovery" or (recovery_prepared() and not identity_busy())
+
+
+## Opens only the optional native recovery chooser; the accepted guest remains active.
+func prepare_recovery() -> int:
+	if not _available or identity_busy() or recovery_prepared() or _identity_linked or not _uid.is_empty(): return 0
+	return _dispatch_recovery(&"prepare_recovery", &"recovering")
+
+
+## Deliberate Settings confirmation alone can select a prepared existing account.
+func confirm_recovery() -> int:
+	if not recovery_prepared() or identity_busy(): return 0
+	return _dispatch_recovery(&"confirm_recovery", &"recovering")
+
+
+## Cancels a recovery choice/chooser and fences stale responses without touching local saves.
+func cancel_recovery() -> int:
+	if not recovery_cancellable(): return 0
+	return _dispatch_recovery(&"cancel_recovery", &"recovering")
+
+
+func _dispatch_recovery(operation: StringName, status: StringName) -> int:
+	if _generation >= MAX_ID or _next_request >= MAX_ID: return 0
+	_generation += 1
+	_pending.clear()
+	_sign_in_request = 0
+	_retry_timer.stop()
+	session_changed.emit(_uid, _generation)
+	var request: int = _begin(operation)
+	_identity_request = request
+	_identity_status = status
+	identity_changed.emit()
+	_backend.call(operation, request, _generation)
+	return request
+
+
 ## Explicit retry starts one bounded batch; gameplay never waits for it.
 func retry_guest() -> void:
-	if not _available or _identity_request != 0 or not _identity_uid.is_empty(): return
+	if not _available or _identity_request != 0 or recovery_prepared() or not _identity_uid.is_empty(): return
 	_guest_enabled = true
 	_guest_attempts = 0
 	_retry_timer.stop()
@@ -103,7 +147,7 @@ func retry_guest() -> void:
 
 ## Same-UID linking invalidates old async consumers before native credential work begins.
 func link_google() -> int:
-	if _identity_uid.is_empty() or _identity_linked or _identity_request != 0 or _generation >= MAX_ID:
+	if _identity_uid.is_empty() or _identity_linked or recovery_prepared() or _identity_request != 0 or _generation >= MAX_ID:
 		return 0
 	_generation += 1
 	_pending.clear()
@@ -120,7 +164,7 @@ func link_google() -> int:
 
 
 func _start_guest() -> void:
-	if not _guest_enabled or _guest_attempts > guest_retry_delays.size(): return
+	if not _guest_enabled or recovery_prepared() or _guest_attempts > guest_retry_delays.size(): return
 	if not _available or not _uid.is_empty() or not _identity_uid.is_empty() or _identity_request != 0 or _sign_in_request != 0:
 		return
 	_guest_attempts += 1
@@ -139,7 +183,7 @@ func session_generation() -> int:
 
 ## Starts an explicit user request; callers must sign out before changing accounts.
 func sign_in() -> int:
-	if not _available or _sign_in_request != 0 or not _uid.is_empty() or not _identity_uid.is_empty() or _identity_request != 0:
+	if not _available or recovery_prepared() or _sign_in_request != 0 or not _uid.is_empty() or not _identity_uid.is_empty() or _identity_request != 0:
 		return 0
 	var request: int = _begin(&"sign_in")
 	if request != 0:
@@ -156,6 +200,7 @@ func sign_out() -> int:
 	_uid = ""
 	_identity_uid = ""
 	_identity_linked = false
+	_recovery_candidate = ""
 	_identity_request = 0
 	_identity_status = &"local_only"
 	_guest_enabled = false
@@ -198,6 +243,10 @@ func _on_account_event(request: int, generation: int, kind: StringName, uid: Str
 	_pending.erase(request)
 	if request == _sign_in_request:
 		_sign_in_request = 0
+	if operation in [&"prepare_recovery", &"confirm_recovery", &"cancel_recovery"]:
+		var result: StringName = _complete_recovery(operation, kind, uid)
+		operation_completed.emit(request, operation, result)
+		return
 	if operation in [&"ensure_guest", &"link_google"] or kind in [&"guest_ready", &"linked_ready"]:
 		_complete_identity(operation, kind, uid)
 		operation_completed.emit(request, operation, &"invalid_response" if _identity_status == &"invalid_response" else kind)
@@ -239,6 +288,33 @@ func _complete_identity(operation: StringName, kind: StringName, uid: String) ->
 	identity_changed.emit()
 
 
+func _complete_recovery(operation: StringName, kind: StringName, uid: String) -> StringName:
+	_identity_request = 0
+	_identity_status = kind
+	if operation == &"prepare_recovery" and kind == &"recovery_prepared":
+		if not _valid_uid(uid) or uid.is_empty() or uid == _identity_uid:
+			_identity_status = &"invalid_response"
+		else:
+			_recovery_candidate = uid
+			_identity_status = &"recovery_confirmation"
+	elif operation == &"confirm_recovery" and kind == &"recovered_ready":
+		if uid != _recovery_candidate or uid.is_empty() or not _valid_uid(uid):
+			_identity_status = &"invalid_response"
+		else:
+			_identity_uid = uid
+			_identity_linked = true
+			_identity_status = &"linked_ready"
+		_recovery_candidate = ""
+	else:
+		_recovery_candidate = ""
+		if operation == &"cancel_recovery" or kind == &"cancelled":
+			_identity_status = &"guest_ready" if not _identity_uid.is_empty() else &"local_only"
+		elif kind not in [&"recovery_not_found", &"account_conflict", &"storage_unavailable"]:
+			_identity_status = &"recovery_failed"
+	identity_changed.emit()
+	return &"invalid_response" if _identity_status == &"invalid_response" else kind
+
+
 func _event_matches(operation: StringName, kind: StringName) -> bool:
 	if kind == &"unavailable":
 		return true
@@ -246,6 +322,9 @@ func _event_matches(operation: StringName, kind: StringName) -> bool:
 		&"initialize": return kind in [&"initialized", &"guest_ready", &"linked_ready"]
 		&"ensure_guest": return kind in [&"guest_ready", &"linked_ready", &"identity_unavailable", &"busy", &"storage_unavailable"]
 		&"link_google": return kind in [&"linked_ready", &"account_conflict", &"link_failed", &"identity_unavailable", &"busy", &"cancelled", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]
+		&"prepare_recovery": return kind in [&"recovery_prepared", &"recovery_failed", &"recovery_not_found", &"account_conflict", &"identity_unavailable", &"busy", &"cancelled", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]
+		&"confirm_recovery": return kind in [&"recovered_ready", &"recovery_failed", &"storage_unavailable"]
+		&"cancel_recovery": return kind == &"cancelled"
 		&"sign_out": return kind in [&"logged_out", &"credential_clear_failed"]
 		&"token": return kind in [&"token_received", &"token_unavailable", &"not_signed_in"]
 		&"sign_in": return kind in [&"signed_in", &"cancelled", &"busy", &"already_signed_in", &"storage_unavailable", &"session_unavailable", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]
