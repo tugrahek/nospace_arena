@@ -1,0 +1,15 @@
+{
+  "provider": "neon",
+  "mode": "isolated-qualification",
+  "transport": "direct-tls",
+  "projectId": "example-project-00000000",
+  "branchId": "br-example-000001",
+  "endpointId": "ep-example-000001",
+  "host": "ep-example-000001.eu-central-1.aws.neon.tech",
+  "database": "p2_neon_example",
+  "user": "p2_neon_reader_example",
+  "deploymentIdentity": "REPLACE_WITH_OWNER_REVIEWED_TEST_LINEAGE",
+  "postgresVersion": 180001,
+  "sessionExpiresAt": "REPLACE_WITH_SHORT_OWNER_APPROVED_SESSION",
+  "syntheticOnly": true
+}

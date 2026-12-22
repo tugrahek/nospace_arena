@@ -27,6 +27,7 @@
     "test:spending:run": "node --test --test-concurrency=1 dist/test/paid_unlock.test.js",
     "test:spending": "firebase emulators:exec --project demo-nospace-wallet --only firestore --config firebase.json \"npm run test:spending:run\"",
     "test:transport:unit": "node --test dist/test/http_transport.test.js",
+    "test:neon:local": "npm run build && node --test --test-concurrency=1 dist/test/neon_config.test.js dist/test/neon_connection.test.js dist/test/neon_transaction.test.js dist/test/neon_local.integration.test.js",
     "test:controlled-ingress": "node --test --test-concurrency=1 dist/test/controlled_ingress.test.js"
   },
   "dependencies": {

@@ -104,7 +104,7 @@ function sanitized(error: unknown, commitStarted: boolean): Error {
   return new TransactionFault(commitStarted ? "uncertain" : "aborted", "unavailable");
 }
 /** No callback retry. A COMMIT transport failure never means confirmed rollback. */
-export async function transaction<T>(db: FinancialSession, m: Metrics, body: (client: PoolClient) => Promise<T>, readOnly = false): Promise<T> {
+export async function transaction<T>(db: Pick<FinancialSession, "connect">, m: Metrics, body: (client: PoolClient) => Promise<T>, readOnly = false): Promise<T> {
   let client: PoolClient | undefined; let committing = false; let broken = false;
   try {
     client = await db.connect(m); await client.query(readOnly ? "BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY" : "BEGIN ISOLATION LEVEL SERIALIZABLE");
