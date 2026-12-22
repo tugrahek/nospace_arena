@@ -3,6 +3,16 @@ extends "res://scripts/monetization/account_backend.gd"
 
 var _plugin: Object
 
+## Background metadata only; credentials remain in Firebase's native persistence.
+func ensure_guest(request: int, generation: int) -> void:
+	if _plugin != null:
+		_plugin.ensureGuest(request, generation)
+
+## Only Settings' deliberate user action may initiate the credential chooser.
+func link_google(request: int, generation: int) -> void:
+	if _plugin != null:
+		_plugin.linkGoogle(request, generation)
+
 ## Returns false without instantiating JNI on non-Android platforms.
 func is_native_available() -> bool:
 	return OS.get_name() == "Android" and Engine.has_singleton("NoSpaceAccount")
@@ -17,10 +27,9 @@ func initialize(request: int, generation: int) -> void:
 		_plugin.connect("account_event", _on_account_event)
 	_plugin.initialize(request, generation)
 
-## The caller must originate from a deliberate user action.
+## Legacy financial sign-in stays disabled; optional linking uses its own metadata lane.
 func sign_in(request: int, generation: int) -> void:
-	if _plugin != null:
-		_plugin.signIn(request, generation)
+	account_event.emit(request, generation, &"sign_in_unavailable", "", "")
 
 ## Native logout uses a new generation to fence uncancellable SDK operations.
 func sign_out(request: int, generation: int) -> void:

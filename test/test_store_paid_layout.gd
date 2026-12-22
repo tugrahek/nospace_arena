@@ -50,9 +50,13 @@ func test_wallets_expansion_recovery_and_last_pack_are_accessible_in_all_locales
 			_target(panel._toggle); _target(view._back)
 			panel._toggle_details(); panel._toggle_packs(); await wait_process_frames(6)
 			assert_eq(panel._packs.get_child_count(), 3)
+			assert_false(panel._sign.visible, "Optional account linking belongs in Settings")
+			var generation: int = AccountService.session_generation()
+			panel._sign.pressed.emit()
+			assert_eq(AccountService.session_generation(), generation, "Hidden legacy action cannot alter identity")
 			_inside(panel, view._bounds.get_global_rect(), "expanded panel stays safe")
 			assert_false(panel.get_global_rect().intersects(view._back.get_global_rect()))
-			for button: Button in [panel._sign, panel._sync, panel._packs_toggle, panel._packs.get_child(2)]:
+			for button: Button in [panel._sync, panel._packs_toggle, panel._packs.get_child(2)]:
 				panel._details.ensure_control_visible(button); await wait_process_frames(2)
 				_inside(button, panel._details.get_global_rect(), "detail action can scroll fully into view")
 				_target(button)

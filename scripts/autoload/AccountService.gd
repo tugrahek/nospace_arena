@@ -10,6 +10,9 @@ signal availability_changed(available: bool)
 signal session_changed(uid: String, generation: int)
 signal operation_completed(request: int, operation: StringName, result: StringName)
 signal id_token_received(request: int, uid: String, generation: int, id_token: String)
+signal identity_changed()
+
+@export var guest_retry_delays: PackedFloat32Array = PackedFloat32Array([2.0, 8.0])
 
 var _backend: Backend = Noop.new()
 var _configured: bool = false
@@ -20,12 +23,24 @@ var _generation: int = 1
 var _next_request: int = 0
 var _sign_in_request: int = 0
 var _pending: Dictionary = {}
+var _identity_uid: String = ""
+var _identity_linked: bool = false
+var _identity_request: int = 0
+var _identity_status: StringName = &"local_only"
+var _guest_attempts: int = 0
+var _guest_enabled: bool = true
+var _retry_timer: Timer
 
 
 func _ready() -> void:
 	if not _configured and OS.get_name() == "Android" and Engine.has_singleton("NoSpaceAccount"):
 		_backend = GoogleBridge.new()
 	_backend.account_event.connect(_on_account_event)
+	_retry_timer = Timer.new()
+	_retry_timer.one_shot = true
+	_retry_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_retry_timer.timeout.connect(_start_guest)
+	add_child(_retry_timer)
 	_initialized = true
 	var request: int = _begin(&"initialize")
 	_backend.initialize(request, _generation)
@@ -57,6 +72,66 @@ func current_uid() -> String:
 	return _uid
 
 
+## Guest/linked metadata is deliberately separate from the financial session UID.
+func identity_uid() -> String:
+	return _identity_uid
+
+
+## True only after native same-UID linkage or matching persistent metadata restoration.
+func is_identity_linked() -> bool:
+	return _identity_linked
+
+
+## Sanitized UI state; never includes provider errors or credentials.
+func identity_status() -> StringName:
+	return _identity_status
+
+
+## An outstanding SDK mutation cannot be overlapped or retried by the UI.
+func identity_busy() -> bool:
+	return _identity_request != 0
+
+
+## Explicit retry starts one bounded batch; gameplay never waits for it.
+func retry_guest() -> void:
+	if not _available or _identity_request != 0 or not _identity_uid.is_empty(): return
+	_guest_enabled = true
+	_guest_attempts = 0
+	_retry_timer.stop()
+	_start_guest()
+
+
+## Same-UID linking invalidates old async consumers before native credential work begins.
+func link_google() -> int:
+	if _identity_uid.is_empty() or _identity_linked or _identity_request != 0 or _generation >= MAX_ID:
+		return 0
+	_generation += 1
+	_pending.clear()
+	_sign_in_request = 0
+	_retry_timer.stop()
+	session_changed.emit(_uid, _generation)
+	var request: int = _begin(&"link_google")
+	if request == 0: return 0
+	_identity_request = request
+	_identity_status = &"linking"
+	identity_changed.emit()
+	_backend.link_google(request, _generation)
+	return request
+
+
+func _start_guest() -> void:
+	if not _guest_enabled or _guest_attempts > guest_retry_delays.size(): return
+	if not _available or not _uid.is_empty() or not _identity_uid.is_empty() or _identity_request != 0 or _sign_in_request != 0:
+		return
+	_guest_attempts += 1
+	var request: int = _begin(&"ensure_guest")
+	if request == 0: return
+	_identity_request = request
+	_identity_status = &"connecting"
+	identity_changed.emit()
+	_backend.ensure_guest(request, _generation)
+
+
 ## Consumers must bind every future async response to this generation and UID.
 func session_generation() -> int:
 	return _generation
@@ -64,7 +139,7 @@ func session_generation() -> int:
 
 ## Starts an explicit user request; callers must sign out before changing accounts.
 func sign_in() -> int:
-	if not _available or _sign_in_request != 0 or not _uid.is_empty():
+	if not _available or _sign_in_request != 0 or not _uid.is_empty() or not _identity_uid.is_empty() or _identity_request != 0:
 		return 0
 	var request: int = _begin(&"sign_in")
 	if request != 0:
@@ -79,6 +154,13 @@ func sign_out() -> int:
 		return 0
 	_generation += 1
 	_uid = ""
+	_identity_uid = ""
+	_identity_linked = false
+	_identity_request = 0
+	_identity_status = &"local_only"
+	_guest_enabled = false
+	_retry_timer.stop()
+	identity_changed.emit()
 	_pending.clear()
 	_sign_in_request = 0
 	session_changed.emit("", _generation)
@@ -116,6 +198,10 @@ func _on_account_event(request: int, generation: int, kind: StringName, uid: Str
 	_pending.erase(request)
 	if request == _sign_in_request:
 		_sign_in_request = 0
+	if operation in [&"ensure_guest", &"link_google"] or kind in [&"guest_ready", &"linked_ready"]:
+		_complete_identity(operation, kind, uid)
+		operation_completed.emit(request, operation, &"invalid_response" if _identity_status == &"invalid_response" else kind)
+		return
 	if kind == &"initialized" or kind == &"signed_in":
 		if not uid.is_empty() and not _valid_uid(uid):
 			operation_completed.emit(request, operation, &"invalid_response")
@@ -124,6 +210,7 @@ func _on_account_event(request: int, generation: int, kind: StringName, uid: Str
 		_uid = uid
 		availability_changed.emit(true)
 		session_changed.emit(_uid, _generation)
+		if kind == &"initialized" and uid.is_empty(): _start_guest.call_deferred()
 	elif kind == &"unavailable":
 		_available = false
 		availability_changed.emit(false)
@@ -135,11 +222,30 @@ func _on_account_event(request: int, generation: int, kind: StringName, uid: Str
 	operation_completed.emit(request, operation, kind)
 
 
+func _complete_identity(operation: StringName, kind: StringName, uid: String) -> void:
+	_identity_request = 0
+	if kind in [&"guest_ready", &"linked_ready"]:
+		if uid.is_empty() or not _valid_uid(uid) or (operation == &"link_google" and uid != _identity_uid):
+			_identity_status = &"invalid_response"
+		else:
+			_identity_uid = uid
+			_identity_linked = kind == &"linked_ready"
+			_identity_status = kind
+			_available = true
+	else:
+		_identity_status = kind
+		if operation == &"ensure_guest" and kind in [&"identity_unavailable", &"busy"] and _guest_attempts <= guest_retry_delays.size():
+			_retry_timer.start(maxf(0.001, guest_retry_delays[_guest_attempts - 1]))
+	identity_changed.emit()
+
+
 func _event_matches(operation: StringName, kind: StringName) -> bool:
 	if kind == &"unavailable":
 		return true
 	match operation:
-		&"initialize": return kind == &"initialized"
+		&"initialize": return kind in [&"initialized", &"guest_ready", &"linked_ready"]
+		&"ensure_guest": return kind in [&"guest_ready", &"linked_ready", &"identity_unavailable", &"busy", &"storage_unavailable"]
+		&"link_google": return kind in [&"linked_ready", &"account_conflict", &"link_failed", &"identity_unavailable", &"busy", &"cancelled", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]
 		&"sign_out": return kind in [&"logged_out", &"credential_clear_failed"]
 		&"token": return kind in [&"token_received", &"token_unavailable", &"not_signed_in"]
 		&"sign_in": return kind in [&"signed_in", &"cancelled", &"busy", &"already_signed_in", &"storage_unavailable", &"session_unavailable", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]

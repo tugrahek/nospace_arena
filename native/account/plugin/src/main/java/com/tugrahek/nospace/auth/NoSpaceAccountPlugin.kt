@@ -62,6 +62,10 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
 
     /** Reattaches only process-local accepted metadata, without showing credential UI. */
     @UsedByGodot fun initialize(request: Long, generation: Long) = onMain { it.restore(request, generation) }
+    /** Background identity never grants native financial recovery authority. */
+    @UsedByGodot fun ensureGuest(request: Long, generation: Long) = onMain { it.ensureGuest(request, generation) }
+    /** Explicit same-UID link; collisions leave the current identity untouched. */
+    @UsedByGodot fun linkGoogle(request: Long, generation: Long) = onMain { it.linkGoogle(request, generation) }
     /** Must be invoked by a deliberate user action, never startup. */
     @UsedByGodot fun signIn(request: Long, generation: Long) = onMain { it.signIn(request, generation) }
     /** Advances generation before any asynchronous provider cleanup. */

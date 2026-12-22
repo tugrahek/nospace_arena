@@ -10,6 +10,11 @@ internal interface SessionPort {
     fun signOut()
     fun clearCredentials(completed: (Boolean) -> Unit)
     fun idToken(forceRefresh: Boolean, completed: (String?, String?) -> Unit)
+    fun restoredIdentity(): String? = null
+    fun identityLinked(): Boolean = false
+    fun persistIdentity(owner: String): Boolean = false
+    fun anonymous(completed: (String?) -> Unit) { completed("unavailable") }
+    fun linkGoogle(stillCurrent: () -> Boolean, completed: (String?) -> Unit) { completed("unavailable") }
 }
 
 internal class AccountEvent(val request: Long, val generation: Long, val kind: String,
@@ -27,6 +32,8 @@ internal class SessionController(private val port: SessionPort) {
     private var initialized = false
     // Volatile trust: only an accepted explicit sign-in in this process may set this UID.
     private var uid: String? = null
+    // Persistent identity is metadata only; it never establishes financial recovery trust.
+    private var identityUid: String? = null
     @Volatile private var recoveryTrust: RecoveryPrincipal? = null
     private var mutation: Stamp? = null
     private var pendingClears = 0
@@ -56,18 +63,76 @@ internal class SessionController(private val port: SessionPort) {
         generation = nextGeneration
         initialized = true
         if (!port.configured) { event(request, "unavailable"); return }
-        if (uid == null || mutation != null || clearing || port.currentUid() != uid) {
+        val retained = identityUid?.takeIf { port.currentUid() == it }
+        identityUid = if (!clearing) retained ?: if (mutation == null) port.restoredIdentity() else null else null
+        if ((uid == null && identityUid == null) || (mutation != null && identityUid == null) || clearing ||
+            (uid != null && port.currentUid() != uid)) {
             uid = null
+            identityUid = null
             port.signOut()
         }
         publishRecoveryTrust()
-        event(request, "initialized")
+        event(request, if (identityUid == null) "initialized" else identityKind())
     }
+
+    /** Background identity shares the mutation lane but cannot authorize tokens or recovery. */
+    fun ensureGuest(request: Long, expectedGeneration: Long) {
+        if (!accept(request, expectedGeneration)) return
+        if (mutation != null || clearing) { event(request, "busy"); return }
+        if (uid != null) { event(request, "identity_unavailable"); return }
+        if (identityUid != null && port.currentUid() == identityUid) { event(request, identityKind()); return }
+        val stamp = Stamp(epoch, generation, request)
+        mutation = stamp
+        port.anonymous { failure -> finishGuest(stamp, failure) }
+    }
+
+    private fun finishGuest(stamp: Stamp, failure: String?) {
+        if (mutation != stamp) return
+        mutation = null
+        if (!current(stamp)) { port.signOut(); return }
+        if (failure != null) { event(stamp.request, failure); return }
+        val owner = port.currentUid()
+        if (owner.isNullOrBlank() || !port.persistIdentity(owner)) {
+            event(stamp.request, "storage_unavailable"); return
+        }
+        identityUid = owner
+        event(stamp.request, identityKind())
+    }
+
+    /** Link only the accepted identity. A collision never signs in to another account. */
+    fun linkGoogle(request: Long, nextGeneration: Long) {
+        if (!initialized || request <= 0 || nextGeneration <= generation) return
+        generation = nextGeneration
+        invalidate()
+        if (mutation != null || clearing) { event(request, "busy"); return }
+        val owner = identityUid
+        if (owner == null || port.currentUid() != owner) { event(request, "identity_unavailable"); return }
+        if (port.identityLinked()) { event(request, "linked_ready"); return }
+        val stamp = Stamp(epoch, generation, request)
+        mutation = stamp
+        port.linkGoogle({ current(stamp) && mutation == stamp && port.currentUid() == owner }) { failure ->
+            finishLink(stamp, owner, failure)
+        }
+    }
+
+    private fun finishLink(stamp: Stamp, owner: String, failure: String?) {
+        if (mutation != stamp) return
+        mutation = null
+        if (!current(stamp)) return
+        if (port.currentUid() != owner) {
+            identityUid = null
+            event(stamp.request, "identity_unavailable"); return
+        }
+        event(stamp.request, failure ?: if (port.identityLinked()) "linked_ready" else "link_failed")
+    }
+
+    private fun identityKind() = if (port.identityLinked()) "linked_ready" else "guest_ready"
 
     /** Explicit user action only. A second flow cannot overlap an old uncancellable mutation. */
     fun signIn(request: Long, expectedGeneration: Long) {
         if (!accept(request, expectedGeneration)) return
         if (mutation != null || clearing) { event(request, "busy"); return }
+        if (identityUid != null) { event(request, "already_signed_in"); return }
         if (uid != null) { event(request, "already_signed_in"); return }
         if (!port.allowRestoration(false)) { event(request, "storage_unavailable"); return }
         val stamp = Stamp(epoch, generation, request)
@@ -95,6 +160,7 @@ internal class SessionController(private val port: SessionPort) {
         val journalOk = port.allowRestoration(false)
         invalidate()
         uid = null
+        identityUid = null
         port.signOut()
         if (!port.configured) { event(request, "logged_out"); return }
         pendingClears++
@@ -133,13 +199,15 @@ internal class SessionController(private val port: SessionPort) {
         recoveryTrust = uid?.takeIf { initialized && sink != null && mutation == null && !clearing }
             ?.let { RecoveryPrincipal(it, generation, epoch) }
     }
-    private fun event(request: Long, kind: String) { sink?.invoke(AccountEvent(request, generation, kind, uid.orEmpty())) }
+    private fun event(request: Long, kind: String) {
+        sink?.invoke(AccountEvent(request, generation, kind, (identityUid ?: uid).orEmpty()))
+    }
 
     private fun invalidate() {
         recoveryTrust = null
         epoch++
         tokens.clear()
-        if (mutation != null) port.allowRestoration(false)
+        if (mutation != null && identityUid == null) port.allowRestoration(false)
         port.cancelCredentialRequest()
     }
 }

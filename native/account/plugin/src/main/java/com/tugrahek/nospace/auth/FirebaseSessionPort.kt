@@ -20,6 +20,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executor
@@ -39,15 +40,47 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
     /** No Activity is retained after the engine detaches. */
     fun setActivity(value: Activity?) { activity = WeakReference(value) }
     override fun currentUid(): String? = auth?.currentUser?.takeIf { user ->
-        user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+        user.isAnonymous || user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
     }?.uid
+    override fun identityLinked(): Boolean = auth?.currentUser?.providerData?.any {
+        it.providerId == GoogleAuthProvider.PROVIDER_ID
+    } == true
+
+    /** A durable owner marker restores metadata only, never financial session authority. */
+    override fun restoredIdentity(): String? = try {
+        currentUid()?.takeIf { journal.getBoolean("restore_allowed", false) &&
+            journal.getString("identity_owner", null) == it }
+    } catch (_: Exception) { null }
+
+    override fun persistIdentity(owner: String): Boolean = try {
+        journal.edit().putString("identity_owner", owner).putBoolean("restore_allowed", true).commit()
+    } catch (_: Exception) { false }
+
+    override fun anonymous(completed: (String?) -> Unit) {
+        val session = auth ?: run { completed("unavailable"); return }
+        if (currentUid() != null) { completed(null); return }
+        try {
+            session.signInAnonymously().addOnCompleteListener(executor) {
+                completed(if (it.isSuccessful) null else "identity_unavailable")
+            }
+        } catch (_: Exception) { completed("identity_unavailable") }
+    }
     // Legacy journal writes remain conservative checks, never a cold-start trust source.
     override fun allowRestoration(allowed: Boolean): Boolean = try {
         journal.edit().putBoolean("restore_allowed", allowed).commit()
     } catch (_: Exception) { false }
 
     override fun signIn(stillCurrent: () -> Boolean, completed: (String?) -> Unit) {
+        requestGoogle(false, stillCurrent, completed)
+    }
+
+    override fun linkGoogle(stillCurrent: () -> Boolean, completed: (String?) -> Unit) {
+        requestGoogle(true, stillCurrent, completed)
+    }
+
+    private fun requestGoogle(link: Boolean, stillCurrent: () -> Boolean, completed: (String?) -> Unit) {
         val owner = activity.get()
+        if (!webClientId.endsWith(".apps.googleusercontent.com")) { completed("provider_unavailable"); return }
         if (auth == null || owner == null || owner.isDestroyed || owner.isFinishing) {
             completed("activity_unavailable"); return
         }
@@ -62,7 +95,7 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
                     override fun onResult(result: GetCredentialResponse) {
                         if (cancellation === signal) cancellation = null
                         if (!stillCurrent()) { completed("cancelled"); return }
-                        exchangeCredential(result, stillCurrent, completed)
+                        exchangeCredential(result, link, stillCurrent, completed)
                     }
                     override fun onError(error: GetCredentialException) {
                         if (cancellation === signal) cancellation = null
@@ -76,7 +109,7 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
         } catch (_: Exception) { cancellation = null; completed("sign_in_unavailable") }
     }
 
-    private fun exchangeCredential(result: GetCredentialResponse, stillCurrent: () -> Boolean,
+    private fun exchangeCredential(result: GetCredentialResponse, link: Boolean, stillCurrent: () -> Boolean,
         completed: (String?) -> Unit) {
         try {
             val value = result.credential
@@ -87,8 +120,19 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
             if (!stillCurrent()) { completed("cancelled"); return }
             // Google token remains here; Firebase owns refresh credentials and persistence.
             val credential = GoogleAuthProvider.getCredential(google.idToken, null)
-            auth!!.signInWithCredential(credential).addOnCompleteListener(executor) {
-                completed(if (it.isSuccessful) null else "sign_in_failed")
+            val user = auth!!.currentUser
+            val task = if (link) {
+                if (user == null) { completed("identity_unavailable"); return }
+                user.linkWithCredential(credential)
+            } else auth.signInWithCredential(credential)
+            task.addOnCompleteListener(executor) {
+                val code = (it.exception as? FirebaseAuthException)?.errorCode
+                completed(when {
+                    it.isSuccessful -> null
+                    link && code in setOf("ERROR_CREDENTIAL_ALREADY_IN_USE", "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL",
+                        "ERROR_EMAIL_ALREADY_IN_USE") -> "account_conflict"
+                    else -> if (link) "link_failed" else "sign_in_failed"
+                })
             }
         } catch (_: Exception) { completed("sign_in_failed") }
     }
@@ -124,8 +168,7 @@ internal class FirebaseSessionPort(private val context: Context) : SessionPort {
         val project = resource("nospace_firebase_project_id")
         val appId = resource("nospace_firebase_app_id")
         val apiKey = resource("nospace_firebase_api_key")
-        if (project.isBlank() || appId.isBlank() || apiKey.isBlank() ||
-            !webClientId.endsWith(".apps.googleusercontent.com")) return null
+        if (project.isBlank() || appId.isBlank() || apiKey.isBlank()) return null
         return try {
             val options = FirebaseOptions.Builder().setProjectId(project).setApplicationId(appId).setApiKey(apiKey).build()
             val app = FirebaseApp.getApps(context).find { it.name == APP_NAME } ?:

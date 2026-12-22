@@ -72,6 +72,8 @@ func refresh() -> void:
 	_status.text = tr("STORE_SYNCING") if not _account_operation.is_empty() else tr(Presenter.wallet_key(model))
 	_recovery.text = tr(Presenter.recovery_key(model))
 	_sign.text = tr("STORE_SIGN_IN" if String(model.uid).is_empty() else "STORE_SIGN_OUT")
+	# Production identity is managed in Settings; keep the legacy test/account view isolated.
+	_sign.visible = _account != AccountService
 	_sign.disabled = not _account.is_available() or not _account_operation.is_empty()
 	_sync.text = tr("STORE_SYNC"); _sync.disabled = model.connectivity != &"connected" or model.wallet_state == &"loading"
 	_notice.text = tr("STORE_PURCHASE_DISABLED"); _notice.visible = _packs_expanded and not model.real_purchases_enabled
@@ -120,6 +122,7 @@ func _toggle_packs() -> void:
 
 
 func _account_action() -> void:
+	if _account == AccountService: return
 	if _account == null or not _account.is_available() or not _account_operation.is_empty(): return
 	context_changed.emit()
 	_account_operation = &"sign_in" if _account.current_uid().is_empty() else &"sign_out"

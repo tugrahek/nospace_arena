@@ -12,7 +12,7 @@ const MAX_CONTENT_WIDTH: float = 800.0
 const FOOTER_GAP: float = 24.0
 const BASE_SECTION_SPACING: int = 8
 const MAX_EXTRA_SECTION_SPACING: int = 16
-const SECTION_GAP_COUNT: int = 3
+const SECTION_GAP_COUNT: int = 4
 const SPARE_HEIGHT_USAGE: float = 0.2
 
 ## When true the panel was opened as an overlay (e.g. from in-run Pause); Back closes it.

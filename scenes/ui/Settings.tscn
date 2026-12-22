@@ -1,4 +1,6 @@
-[gd_scene load_steps=7 format=3 uid="uid://b7st1n0gsetg0"]
+[gd_scene load_steps=8 format=3 uid="uid://b7st1n0gsetg0"]
+
+[ext_resource type="PackedScene" path="res://scenes/ui/SettingsAccount.tscn" id="6_account"]
 
 [ext_resource type="Script" path="res://scripts/ui/settings_panel.gd" id="1_settings"]
 [ext_resource type="Script" path="res://scripts/ui/juicy_button.gd" id="2_juicy"]
@@ -281,6 +283,9 @@ horizontal_alignment = 2
 theme_override_font_sizes/font_size = 28
 mouse_filter = 2
 text = "›"
+
+[node name="AccountRow" parent="SafeArea/Bounds/ContentScroll/Center" instance=ExtResource("6_account")]
+layout_mode = 2
 
 [node name="Bottom" type="VBoxContainer" parent="SafeArea/Bounds"]
 anchor_left = 0.5
