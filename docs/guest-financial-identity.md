@@ -141,6 +141,47 @@ The native pending-record and session ownership implementations are unchanged.
 
 ## Separate acceptance before any integration
 
+### Isolated local purchase rehearsal
+
+`identity/local/purchase_flow.ts` connects explicit preparation/enrollment to the
+shared relational purchase core. Authentication or normal gameplay does not call
+it. An uncertain enrollment issues no checkout session; reconciliation retains
+the original request ID. The preparation receipt supplies the snapshotted ID,
+so caller mutation during an await cannot select another enrollment request.
+
+The existing `RelationalPurchases` and `credit` entries still require the
+process-issued Google principal. Shared internal bodies accept a separate local
+capability only with its exact `LocalFinancialSession`. A Google principal cannot
+substitute for that session's capability. Copies, another session, expiry and
+explicit session closure fail closed. No HTTP route, production composition,
+native bridge, scheduler or guest wallet authorization is activated.
+
+The new session pins loopback, the dedicated database, demo project and marker.
+Every checkout checks the actual role graph and fixed function signatures,
+table/column/default privileges, schema/database creation and parameter grants.
+Every financial transaction revalidates the exact owner, enrollment and revision.
+Write transactions retain a shared owner-row lock until commit, serializing
+revocation with financial work. Read transactions validate the same snapshot.
+
+The extra `purchase_guard` function and `p3_purchase_app` grant exist **only in
+the fresh owned test fixture**, after its physical data-directory/owner checks.
+They are not migrations or provider-ready credentials. Journal, registrar and
+enroller roles retain their previous privileges. A production forward migration,
+effective grant inventory and ownership verifier require separate acceptance.
+
+Delivery reuses the existing verifier, encrypted token context, durable command
+reservation and credit/ledger/source/outbox transaction. Consumption reuses the
+server outbox worker only after committed credit, with owner-scoped claiming.
+Explicit command recovery preserves the original UID, ID and token. Commit
+acknowledgement loss remains UNKNOWN; receipt absence never releases a command.
+Refunds retain original credit results without restoring refunded balance, and
+unsupported negative history is rejected rather than repaired with new credit.
+
+Local tests use synthetic Firebase/Play/key ports and actual owned PostgreSQL
+transactions and process restart. Synthetic key persistence is test-only, with
+no production key fallback. This is a backend end-to-end rehearsal; it does not
+establish native/Godot, device, provider, crash/power-loss or backup acceptance.
+
 Historical SQL migrations are immutable. The two new migrations are LOCAL-only;
 no production/provider application is authorized or qualified.
 The diagnostic `finance.enroll` is deliberately non-idempotent, diagnostic-only,
