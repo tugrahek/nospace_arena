@@ -2,8 +2,10 @@
 
 This is an isolated, locally exercised contract. It is not a production issuer,
 financial authorization route, enrollment worker or provider acceptance. Real
-purchases remain disabled. No client, HTTP handler, Function, scheduler or SQL
-adapter imports this package. Existing Google-only authorization is unchanged.
+purchases remain disabled. No production client, HTTP handler, Function or
+scheduler imports this package. The isolated local PostgreSQL adapter described
+below is explicitly invoked by owned-fixture tests. Existing Google-only
+authorization is unchanged.
 
 ## Authentication and ownership
 
@@ -29,8 +31,8 @@ ownership revision against authoritative game-account/history records. All
 identities, including recovered Google accounts, require that evidence. A
 Firebase existing-user result, `isNewUser=false`, a same-UID assertion or absence
 of a financial row does not establish eligibility. Unknown, conflict, lost
-history and unverified recovery fail closed. The local model's ownership records
-are synthetic fixtures, not a production ownership verifier.
+history and unverified recovery fail closed. Local registry assertions are
+synthetic independent-registrar fixtures, not a production ownership verifier.
 
 ## Explicit preparation only
 
@@ -46,8 +48,9 @@ Gameplay, startup, anonymous sign-in, Settings linking and identity recovery do
 not call this contract. A preparation only records an immutable journal receipt;
 it does not create a financial account, bind checkout, issue authorization,
 deliver a purchase, read a wallet or grant coins. Neither the receipt nor the
-`enrollment_required` result is an execution capability. There is no executor.
-Any future executor must freshly revalidate principal, authoritative ownership,
+`enrollment_required` result is an execution capability. The separate local-only
+executor below is never invoked automatically by preparation.
+An executor must freshly revalidate principal, authoritative ownership,
 revision and enrollment history inside the existing transaction guarantees;
 a preparation must never become a long-lived ownership or authorization lease.
 
@@ -68,7 +71,67 @@ identity. Linking Google to the same UID does not change it. Current enrollment
 state can advance from eligible to enrolled without replacing the receipt.
 Clients must retain the exact request ID after UNKNOWN and explicitly reconcile;
 request records must survive restart, backup/restore and retention policies.
-There is no production client journal or durable adapter in this package.
+There is no production client journal or production adapter in this package.
+
+## Isolated durable PostgreSQL implementation
+
+Forward-only `010_local_identity_registry.sql` and
+`011_local_identity_enrollment.sql` extend a NEW empty owned loopback fixture
+after unchanged SQL001–009. The database must have the dedicated
+`p2_staging_c3local_<hex>` name, diagnostic test lineage and no prior accounts or
+publication approval. Role collisions reject rather than adopting existing
+privileges. The fixture verifies its independent owner nonce and actual server
+data directory before any DDL; a marker or name alone is not ownership proof.
+No migration populates ownership or activates a provider.
+
+The `identity_local` schema holds immutable UID/game-account/enrollment bindings,
+registrar evidence identity, ownership revision, positive qualification and a
+monotone `ever_enrolled` sentinel. Only the separate trusted registrar can assert
+`new_guest` eligibility or `existing_verified` ownership. The latter also needs
+an exact active existing financial account. The registrar must independently
+qualify the actual game owner/history; Firebase claims alone are insufficient.
+New eligibility is an explicit privileged assertion, never a default created
+when an account lookup is empty. Missing previously enrolled history, mismatched
+enrollment, blocked ownership and inactive wallets fail closed. Revocation
+retains the original records; no UID reassignment or automatic recovery exists.
+
+Preparation persists a create-only `(uid, requestId)` row. Execution stores its
+own immutable result row, atomically with financial account creation and the
+enrollment sentinel. Exact replay revalidates current ownership/history and
+returns the original execution outcome. Distinct requests target the same
+enrollment. A revoked owner or missing historical account cannot use an old
+execution receipt as authority. UPDATE/DELETE of immutable payloads is rejected;
+untrusted roles also lack TRUNCATE, direct reads/writes and schema privileges.
+Trusted schema/database administrators remain outside that protection and must
+be separately qualified for production restore/repair.
+
+| Role | Local authority |
+| --- | --- |
+| Registrar | Register independently verified ownership; permanently block ownership. Cannot enroll or write tables directly. |
+| Journal | Call ownership/request readers and create-only preparation function. Cannot enroll, register or directly read/write tables. |
+| Enroller | Call only `enroll_prepared` and admission guard. Cannot prepare, register, access tables or directly call diagnostic enrollment. |
+| Executor owner | NOLOGIN function owner with narrowly granted internal reads, sentinel-column update, execution insertion and exact diagnostic `finance.enroll` execution. No runtime role membership. |
+
+`backend/src/identity/local/` supplies separate bounded journal/enroller pool
+profiles and an explicit `enrollLocalIdentity` entry. These are disconnected from
+production composition. They reuse the existing financial transaction core
+unchanged: SERIALIZABLE, one callback attempt, rollback/release and COMMIT UNKNOWN
+semantics. Each operation is capped at one second, including acquisition and
+admission. Late acquisitions are destroyed; late outcomes never become success.
+Admission checks actual diagnostic lineage, pinned identity/OID and every
+SET-reachable role, direct/column/table/sequence/default grants, schema/database
+creation, unexpected functions and parameter authority. SQL errors are sanitized.
+
+The local SECURITY DEFINER wrapper checks a prepared request and current exact
+owner before calling the unchanged diagnostic `finance.enroll`. It creates only
+a zero account and its partitions; it never credits, spends, transfers or issues
+financial authorization. Existing Google-only routes and diagnostic enrollment
+restrictions remain. Serialization/deadlock/timeout/transport uncertainty has no
+internal retry; explicit same-ID reconciliation is required. PostgreSQL can abort
+SERIALIZABLE transactions under contention; this preserves the established
+single-attempt policy rather than treating a uniqueness error as success.
+See [PostgreSQL isolation](https://www.postgresql.org/docs/18/transaction-iso.html)
+and [SECURITY DEFINER guidance](https://www.postgresql.org/docs/18/sql-createfunction.html).
 
 No wallet merging, purchase transfer, original-owner rewrite, local progress
 overwrite or previous-guest access recovery is implemented. Preserving access to
@@ -78,11 +141,12 @@ The native pending-record and session ownership implementations are unchanged.
 
 ## Separate acceptance before any integration
 
-Historical SQL migrations are immutable. No new SQL is delivered or applied here.
+Historical SQL migrations are immutable. The two new migrations are LOCAL-only;
+no production/provider application is authorized or qualified.
 The diagnostic `finance.enroll` is deliberately non-idempotent, diagnostic-only,
-DDL-producing and restricted to the enrollment role. Runtime credentials must
+DDL-producing and restricted to trusted enrollment roles. Runtime credentials must
 not acquire that role or start invoking it. The following require a separately
-reviewed forward migration and privileged implementation, not an edit to history:
+reviewed production migration/privileged qualification, not an edit to history:
 
 1. An authoritative game-account ownership registry and durable ownership
    revisions, with a real recovered-account ownership verification policy. Define
@@ -105,7 +169,8 @@ reviewed forward migration and privileged implementation, not an edit to history
 5. Review schema digests, API compatibility/publication and all financial fences
    under that future migration. Perform independent transaction, concurrent
    enrollment, role denial, recovery and backup/restore acceptance. Local model
-   tests establish none of these provider/database properties.
+   tests establish none of these provider/database properties. The owned
+   local integration tests qualify only their explicit local PostgreSQL target.
 
 Physical Firebase/device, recovered game-account ownership, previous guest
 purchase access, Neon/provider/cloud, P1/dense and financial activation remain

@@ -39,7 +39,7 @@ export interface EnrollmentBudget {
 }
 /** Trusted, separately qualified port: SERIALIZABLE, atomic create-only journal, no callback retry.
  * Recheck abort/deadline before commit; lock/statement/acquire timeouts must share this budget.
- * A commit transport failure is UNKNOWN. There is intentionally no production/SQL implementation.
+ * A commit transport failure is UNKNOWN. There is intentionally no production implementation.
  */
 export interface EnrollmentJournal {
   transaction<T>(uid: string, budget: EnrollmentBudget,
