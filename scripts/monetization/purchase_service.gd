@@ -13,6 +13,7 @@ signal purchase_succeeded(token: int, product_id: StringName, transaction_id: St
 signal purchase_delivery_pending(token: int, product_id: StringName, transaction_id: String)
 ## Carries a sensitive unverified token to a future server boundary, never a grant.
 signal purchase_verification_required(token: int, product_id: StringName, purchase_token: String)
+signal remove_ads_verification_required(token: int, purchase_token: String)
 signal purchase_failed(token: int, product_id: StringName, reason: StringName)
 signal purchase_cancelled(token: int, product_id: StringName)
 signal purchase_pending(token: int, product_id: StringName)
@@ -37,6 +38,7 @@ var _recovery_requested: bool = false
 var _recovery_needs_query: bool = false
 var _recovery_query_token: int = 0
 var _coordinator: Node
+var _remove_ads: RemoveAdsCoordinator
 var _paid_session: PaidStoreSession
 
 
@@ -69,6 +71,14 @@ func configure_paid_session(session: PaidStoreSession) -> bool:
 	if _backend_locked or _paid_session != null or session == null or session.get_parent() != null: return false
 	_paid_session = session
 	return true
+
+
+## Separate entitlement boundary; production has no server or storage adapter.
+func remove_ads() -> RemoveAdsCoordinator:
+	if _remove_ads == null:
+		_remove_ads = RemoveAdsCoordinator.new()
+		add_child(_remove_ads)
+	return _remove_ads
 
 
 func _exit_tree() -> void:
@@ -142,6 +152,7 @@ func query_products() -> int:
 
 ## Starts a known product purchase. Rejection returns zero and never invokes the backend.
 func purchase(product_id: StringName) -> int:
+	if product_id == RemoveAdsDefinition.SKU: return 0
 	if not _can_start() or _catalog.find(product_id) == null:
 		return 0
 	if CoinPackDefinition.expected_coins(product_id) > 0:
@@ -229,6 +240,7 @@ func _on_products(token: int, entries: Array) -> void:
 
 ## Correlation and session deduplication are enforced before any outward success signal.
 func _on_transaction(token: int, product_id: StringName, transaction_id: String) -> void:
+	if product_id == RemoveAdsDefinition.SKU: return
 	var restoring: bool = _matches(token, &"restore")
 	if not restoring and not _matches(token, &"purchase"):
 		return
@@ -270,6 +282,12 @@ func _on_verification_required(token: int, product_id: StringName, identity: Str
 	if not restoring and not _matches(token, &"purchase"):
 		return
 	var product: PurchaseProduct = _catalog.find(product_id)
+	if product_id == RemoveAdsDefinition.SKU:
+		if restoring and product != null and product.kind == PurchaseProduct.Kind.NON_CONSUMABLE and \
+			not identity.strip_edges().is_empty() and not _verification_candidates.has(identity):
+			_verification_candidates[identity] = product_id
+			remove_ads_verification_required.emit(token, identity)
+		return
 	if product == null or product.kind != PurchaseProduct.Kind.CONSUMABLE or identity.strip_edges().is_empty():
 		return
 	if CoinPackDefinition.expected_coins(product_id) == 0 or (not restoring and product_id != _product_id):

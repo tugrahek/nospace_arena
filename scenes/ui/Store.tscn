@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3 uid="uid://cjqjcc4qykbcb"]
+[gd_scene load_steps=8 format=3 uid="uid://cjqjcc4qykbcb"]
 [ext_resource type="Script" path="res://scripts/ui/store.gd" id="1_store"]
 [ext_resource type="Script" path="res://scripts/ui/juicy_button.gd" id="2_juicy"]
 [ext_resource type="Script" path="res://scripts/ui/supply_store_badge.gd" id="3_badge"]
@@ -6,6 +6,8 @@
 
 [ext_resource type="PackedScene" path="res://scenes/ui/StorePaidPanel.tscn" id="5_paid"]
 [ext_resource type="PackedScene" path="res://scenes/ui/StorePaymentDialog.tscn" id="6_dialog"]
+
+[ext_resource type="PackedScene" path="res://scenes/ui/RemoveAdsPanel.tscn" id="7_remove_ads"]
 
 [node name="Store" type="Control"]
 layout_mode = 3
@@ -125,6 +127,10 @@ size_flags_vertical = 3
 mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 16
+
+[node name="RemoveAdsPanel" parent="SafeArea/Bounds/Frame" instance=ExtResource("7_remove_ads")]
+visible = false
+layout_mode = 2
 
 [node name="BackButton" type="Button" parent="SafeArea/Bounds/Frame"]
 custom_minimum_size = Vector2(320, 108)

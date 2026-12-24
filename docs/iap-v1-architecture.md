@@ -41,6 +41,53 @@ and purchase tokens stay out of Git/logs.
   the three reserved coin IDs from reaching that handler, even through the old
   transaction callback. Local persistence is not server verification or a wallet.
 
+## Permanent Remove Ads: isolated local contract
+
+`remove_ads` is a separate single-quantity non-consumable. Sales are disabled by
+`RemoveAdsDefinition.SALES_ENABLED=false`; the Store panel is hidden, the real
+purchase gate remains false and the trusted origin remains empty. The project
+currently shows only optional Results and daily supply-box rewarded ads. There
+is no forced-ad placement to remove, so product-value/disclosure approval is
+required before any sale. Adding forced ads requires separate approval.
+Rewarded rewards, limits, UMP and privacy options remain available and unchanged.
+
+The local backend accepts TEST provider evidence only. Explicit financial need
+uses the positive ownership registry and confirmed lazy enrollment; it does not
+make production anonymous financial authority available. A separate least-privilege
+runtime writes an immutable owner/intent-bound purchase source, versioned entitlement
+and acknowledge work atomically. The worker acknowledges only after the grant is
+durable and rechecks provider state on retry. It never consumes this product or
+credits a wallet. Commit uncertainty is reconciled by the original source rather
+than an invented request. The existing coin catalog, transaction core, debt and
+consumption worker are unchanged. SQL 012 is restricted to fresh owned local
+fixtures, not a provider migration or publication grant.
+
+Restore queries discover candidates, including acknowledged purchases, then the
+server verifies their original owner and intent and returns the current projection.
+Local Economy entitlements and native callbacks cannot authorize Remove Ads or
+client acknowledgement. Same-UID linkage preserves ownership; reinstall/new-device
+restore requires recovering the same game account. A Play account alone does not
+authorize transfer. Previous-guest recovery and production ownership proof remain
+separate gates.
+
+Notification tokens trigger provider rechecks; source-specific cancellation and
+Voided Purchases catch-up revoke idempotently. Old events cannot revoke a later
+valid purchase or reactivate a revoked source. A bounded history traversal advances
+its durable checkpoint only after the complete window; an older unobserved history
+gap requires review. No live RTDN/PubSub handler or scheduler is registered.
+
+The client coordinator accepts trusted injected server, owned-query and protected
+cache ports for local integration. Its owner/version-fenced cache retains an active
+server projection offline without expiry. Network errors do not revoke it; first
+activation and restore require online verification. Known revocation fences stale
+responses, including a failed cache write in the current process. Offline revocation
+is delayed until reconciliation; local backup/tampering risk affects ad suppression
+only. No default key, plain-save fallback or legacy IAP boolean creates authority.
+Production HTTP/native protected-cache adapters are deliberately unconnected and
+require separate native/device/provider qualification; these tests establish local
+port behavior, not an installed-device restore promise. iOS remains disabled and
+needs its own StoreKit/server verification and transaction completion acceptance.
+
 ## Consumable adapter boundary
 
 Explicitly injected `CoinPackDefinition` resources are validated and converted to

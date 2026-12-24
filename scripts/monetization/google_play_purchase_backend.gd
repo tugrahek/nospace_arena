@@ -74,7 +74,7 @@ func query_products(token: int) -> void:
 
 ## Launches one unambiguous queried offer; the immutable closure carries the service token.
 func purchase(token: int, product_id: StringName) -> void:
-	if CoinPackDefinition.expected_coins(product_id) > 0:
+	if product_id == RemoveAdsDefinition.SKU or CoinPackDefinition.expected_coins(product_id) > 0:
 		operation_failed.emit(token, &"authenticated_checkout_required")
 		return
 	if not _offers.has(product_id):
@@ -95,7 +95,7 @@ func checkout_offer(product_id: StringName) -> Dictionary:
 
 func purchase_attributed(token: int, product_id: StringName, context: Dictionary) -> void:
 	var offer: Dictionary = _offers.get(product_id, {})
-	if CoinPackDefinition.expected_coins(product_id) == 0 or not _valid_coin_offer(offer) or \
+	if product_id == RemoveAdsDefinition.SKU or CoinPackDefinition.expected_coins(product_id) == 0 or not _valid_coin_offer(offer) or \
 		offer.get("purchase_option_id") != context.get("option") or (offer.get("offer_id") if offer.get("offer_id") is String else "") != context.get("offer", "") or \
 		not context.get("handle") is String or context.handle.is_empty():
 		operation_failed.emit(token, &"product_unavailable"); return
@@ -128,7 +128,7 @@ func restore_purchases(token: int) -> void:
 ## Called only by PurchaseService after checked delivery, including durable duplicates.
 func delivery_confirmed(token: int, product_id: StringName, transaction_id: String) -> void:
 	# A client delivery claim can never authorize coin acknowledgement or consumption.
-	if CoinPackDefinition.expected_coins(product_id) > 0:
+	if product_id == RemoveAdsDefinition.SKU or CoinPackDefinition.expected_coins(product_id) > 0:
 		return
 	var context: Dictionary = _transactions.get(transaction_id, {})
 	if context.get("token", 0) != token or context.get("product_id", &"") != product_id:
@@ -325,7 +325,7 @@ func _valid_purchase(entry: Dictionary, id: StringName) -> bool:
 
 func _emit_transaction(token: int, id: StringName, entry: Dictionary) -> void:
 	var identity: String = str(entry["purchase_token"])
-	if CoinPackDefinition.expected_coins(id) > 0:
+	if id == RemoveAdsDefinition.SKU or CoinPackDefinition.expected_coins(id) > 0:
 		verification_required.emit(token, id, identity)
 		return
 	_transactions[identity] = {"token": token, "product_id": id,
