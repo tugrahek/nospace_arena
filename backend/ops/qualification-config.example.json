@@ -1,0 +1,24 @@
+{
+  "mode": "offline-prepared-qualification",
+  "projectId": "nospace-qual-example",
+  "region": "europe-west3",
+  "service": "nospace-qual-example",
+  "runtimeServiceAccount": "nospace-qual-runtime@nospace-qual-example.iam.gserviceaccount.com",
+  "image": "europe-west3-docker.pkg.dev/nospace-qual-example/qualification/backend@sha256:REPLACE_WITH_REVIEWED_IMAGE_DIGEST",
+  "passwordVersion": "projects/nospace-qual-example/secrets/neon-reader/versions/REPLACE_WITH_PINNED_NUMBER",
+  "neon": {
+    "provider": "neon",
+    "mode": "isolated-qualification",
+    "transport": "direct-tls",
+    "projectId": "example-project-00000000",
+    "branchId": "br-example-000001",
+    "endpointId": "ep-example-000001",
+    "host": "ep-example-000001.eu-central-1.aws.neon.tech",
+    "database": "p2_neon_example",
+    "user": "p2_neon_reader_example",
+    "deploymentIdentity": "REPLACE_WITH_OWNER_REVIEWED_TEST_LINEAGE",
+    "postgresVersion": 180001,
+    "sessionExpiresAt": "REPLACE_WITH_SHORT_OWNER_APPROVED_SESSION",
+    "syntheticOnly": true
+  }
+}
