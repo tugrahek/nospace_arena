@@ -381,3 +381,18 @@ func _persist_iap_data(data: SaveData) -> bool:
 
 func _flush() -> void:
 	SaveStore.save_to(_save_path, _data)
+
+
+## Only campaign data may cross the optional progress boundary.
+func campaign_progress() -> Dictionary:
+	return _data.campaign_stars.duplicate(true)
+
+
+## Checked max-only import; no completion, mission, currency, ownership or IAP delivery.
+func apply_campaign_sync(stars: Dictionary) -> bool:
+	var next: SaveData = ProgressSyncProfile.apply(_data, stars, _persist_iap_data)
+	if next == null: return false
+	var improved: bool = next != _data
+	_data = next
+	if improved: campaign_changed.emit()
+	return true

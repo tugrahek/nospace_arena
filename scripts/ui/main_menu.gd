@@ -35,6 +35,7 @@ const HOWTO_SCENE: String = "res://scenes/ui/HowToPlay.tscn"
 
 
 func _ready() -> void:
+	AccountService.progress_sync().sync_on_menu.call_deferred()
 	# Wordmark ("NoSpace" + "A R E N A") + emblem are set in the scene.
 	_apply_texts()
 	_play_button.pressed.connect(_on_play)

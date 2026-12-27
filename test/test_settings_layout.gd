@@ -65,6 +65,9 @@ func _assert_composition(panel: Control, viewport: SubViewport) -> void:
 	var previous_end: float = center.global_position.y
 	var inactive_recovery: Array[Control] = [center.get_node("AccountRow/RecoveryChoice/Explanation"),
 		center.get_node("AccountRow/RecoveryChoice/ConfirmButton"), center.get_node("AccountRow/CancelRecoveryButton")]
+	var sync: Control = center.get_node("AccountRow/ProgressSync")
+	inactive_recovery.append_array([sync.get_node("Preview"), sync.get_node("Actions/Sync"),
+		sync.get_node("Actions/Disable"), sync.get_node("Actions/Confirm"), sync.get_node("Actions/Cancel")])
 	for section: String in ["Title", "Rows", "ControlsRow", "LanguageRow"]:
 		var node: Control = center.get_node(section)
 		assert_true(center.get_global_rect().grow(0.1).encloses(node.get_global_rect()), "section stays in content")
@@ -72,7 +75,7 @@ func _assert_composition(panel: Control, viewport: SubViewport) -> void:
 		previous_end = node.get_global_rect().end.y
 	for control: Control in panel.find_children("*", "Control", true, false):
 		if inactive_recovery.has(control):
-			assert_false(control.is_visible_in_tree(), "Unconfirmed recovery controls stay hidden")
+			assert_false(control.is_visible_in_tree(), "Inactive recovery and sync controls stay hidden")
 			continue
 		if control is Button or control is HSlider or control is Label:
 			await _assert_control(control, panel, viewport)

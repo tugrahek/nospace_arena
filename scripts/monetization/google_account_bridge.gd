@@ -55,6 +55,10 @@ func request_id_token(request: int, generation: int, force_refresh: bool) -> voi
 	if _plugin != null:
 		_plugin.requestIdToken(request, generation, force_refresh)
 
+## Does not establish the separate financial UID or native recovery principal.
+func request_identity_id_token(request: int, generation: int) -> void:
+	if _plugin != null: _plugin.requestIdentityIdToken(request, generation)
+
 ## SDK persistence belongs to native Firebase; disconnect only the Godot listener.
 func shutdown() -> void:
 	if _plugin != null and _plugin.is_connected("account_event", _on_account_event):

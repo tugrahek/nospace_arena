@@ -11,6 +11,7 @@ signal session_changed(uid: String, generation: int)
 signal operation_completed(request: int, operation: StringName, result: StringName)
 signal id_token_received(request: int, uid: String, generation: int, id_token: String)
 signal identity_changed()
+signal identity_token_received(request: int, uid: String, generation: int, id_token: String)
 
 @export var guest_retry_delays: PackedFloat32Array = PackedFloat32Array([2.0, 8.0])
 
@@ -31,6 +32,7 @@ var _recovery_candidate: String = ""
 var _guest_attempts: int = 0
 var _guest_enabled: bool = true
 var _retry_timer: Timer
+var _progress_sync: ProgressSyncCoordinator
 
 
 func _ready() -> void:
@@ -225,6 +227,27 @@ func request_id_token(force_refresh: bool = false) -> int:
 	return request
 
 
+## Linked identity proof only; leaves financial UID/token/recovery admission unchanged.
+func request_identity_id_token() -> int:
+	if not _available or _identity_uid.is_empty() or not _identity_linked or identity_busy(): return 0
+	var request: int = _begin(&"identity_token")
+	if request != 0: _backend.request_identity_id_token(request, _generation)
+	return request
+
+
+## Optional progress ports stay closed in shipped composition, with no startup requests.
+func progress_sync() -> ProgressSyncCoordinator:
+	if not is_instance_valid(_progress_sync):
+		var client: ProgressSyncClient = ProgressSyncClient.new()
+		client.configure(self)
+		add_child(client)
+		_progress_sync = ProgressSyncCoordinator.new()
+		_progress_sync.configure(self, Economy.campaign_progress, Economy.apply_campaign_sync,
+			ProgressSyncStore.new(), client.exchange, client.is_available)
+		add_child(_progress_sync)
+	return _progress_sync
+
+
 func _begin(operation: StringName) -> int:
 	if _next_request >= MAX_ID:
 		_available = false
@@ -241,11 +264,16 @@ func _on_account_event(request: int, generation: int, kind: StringName, uid: Str
 	if not _event_matches(operation, kind):
 		return
 	_pending.erase(request)
-	if request == _sign_in_request:
-		_sign_in_request = 0
+	if request == _sign_in_request: _sign_in_request = 0
 	if operation in [&"prepare_recovery", &"confirm_recovery", &"cancel_recovery"]:
 		var result: StringName = _complete_recovery(operation, kind, uid)
 		operation_completed.emit(request, operation, result)
+		return
+	if operation == &"identity_token":
+		if kind == &"identity_token_received" and uid == _identity_uid and _identity_linked and not id_token.is_empty():
+			identity_token_received.emit(request, uid, generation, id_token)
+		else: kind = &"token_unavailable"
+		operation_completed.emit(request, operation, kind)
 		return
 	if operation in [&"ensure_guest", &"link_google"] or kind in [&"guest_ready", &"linked_ready"]:
 		_complete_identity(operation, kind, uid)
@@ -327,6 +355,7 @@ func _event_matches(operation: StringName, kind: StringName) -> bool:
 		&"cancel_recovery": return kind == &"cancelled"
 		&"sign_out": return kind in [&"logged_out", &"credential_clear_failed"]
 		&"token": return kind in [&"token_received", &"token_unavailable", &"not_signed_in"]
+		&"identity_token": return kind in [&"identity_token_received", &"token_unavailable", &"not_signed_in"]
 		&"sign_in": return kind in [&"signed_in", &"cancelled", &"busy", &"already_signed_in", &"storage_unavailable", &"session_unavailable", &"activity_unavailable", &"provider_unavailable", &"sign_in_unavailable", &"sign_in_failed", &"unsupported_credential"]
 	return false
 

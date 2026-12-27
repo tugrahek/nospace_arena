@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/settings_account.gd" id="1_account"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ProgressSyncPanel.tscn" id="2_sync"]
 
 [node name="AccountRow" type="VBoxContainer"]
 layout_mode = 2
@@ -52,3 +53,6 @@ visible = false
 layout_mode = 2
 custom_minimum_size = Vector2(0, 96)
 theme_override_font_sizes/font_size = 23
+
+[node name="ProgressSync" parent="." instance=ExtResource("2_sync")]
+layout_mode = 2

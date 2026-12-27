@@ -246,6 +246,23 @@ internal class SessionController(private val port: SessionPort) {
         }
     }
 
+    /** Linked metadata authorizes only identity proof, never financial/recovery session access. */
+    fun identityToken(request: Long, expectedGeneration: Long) {
+        if (!accept(request, expectedGeneration)) return
+        val owner = identityUid
+        if (owner == null || !port.identityLinked() || mutation != null || clearing || port.currentUid() != owner) {
+            event(request, "not_signed_in"); return
+        }
+        val stamp = Stamp(epoch, generation, request)
+        if (!tokens.add(stamp)) return
+        port.idToken(false) { value, failure ->
+            if (!tokens.remove(stamp) || !current(stamp) || identityUid != owner ||
+                !port.identityLinked() || port.currentUid() != owner) return@idToken
+            if (failure != null || value.isNullOrBlank()) { event(request, "token_unavailable"); return@idToken }
+            sink?.invoke(AccountEvent(request, generation, "identity_token_received", owner, value))
+        }
+    }
+
     private fun accept(request: Long, expectedGeneration: Long): Boolean {
         if (request <= 0 || expectedGeneration != generation || !initialized) return false
         if (!port.configured) { event(request, "unavailable"); return false }

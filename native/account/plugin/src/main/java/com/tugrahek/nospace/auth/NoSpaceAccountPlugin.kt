@@ -79,6 +79,10 @@ class NoSpaceAccountPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun requestIdToken(request: Long, generation: Long, forceRefresh: Boolean) =
         onMain { it.token(request, generation, forceRefresh) }
 
+    /** Identity proof only; financial token and recovery trust remain separate. */
+    @UsedByGodot fun requestIdentityIdToken(request: Long, generation: Long) =
+        onMain { it.identityToken(request, generation) }
+
     /** Fixed operations and string array fields; no owner or arbitrary filesystem/configuration arguments. */
     @UsedByGodot fun recovery(request: Long, generation: Long, operation: String, id: String, revision: Long, fields: Array<String>) {
         main.post { if (alive) Runtime.recoveryController?.submit(request, generation, operation, id, revision, fields) }

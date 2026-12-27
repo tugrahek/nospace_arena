@@ -1,0 +1,63 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/progress_sync_panel.gd" id="1_sync"]
+
+[node name="ProgressSyncPanel" type="VBoxContainer"]
+layout_mode = 2
+theme_override_constants/separation = 16
+script = ExtResource("1_sync")
+
+[node name="Heading" type="Label" parent="."]
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 32
+text = "SYNC_HEADING"
+
+[node name="Description" type="Label" parent="."]
+layout_mode = 2
+autowrap_mode = 2
+text = "SYNC_DESCRIPTION"
+
+[node name="Status" type="Label" parent="."]
+layout_mode = 2
+autowrap_mode = 2
+text = "SYNC_STATUS_UNAVAILABLE"
+
+[node name="Preview" type="Label" parent="."]
+visible = false
+layout_mode = 2
+autowrap_mode = 2
+
+[node name="Actions" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Enable" type="Button" parent="Actions"]
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+disabled = true
+text = "SYNC_ENABLE"
+
+[node name="Sync" type="Button" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+text = "SYNC_NOW"
+
+[node name="Disable" type="Button" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+text = "SYNC_DISABLE"
+
+[node name="Confirm" type="Button" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+text = "SYNC_CONFIRM"
+
+[node name="Cancel" type="Button" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+text = "SYNC_CANCEL"

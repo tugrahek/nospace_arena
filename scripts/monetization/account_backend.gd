@@ -40,6 +40,10 @@ func sign_out(request: int, generation: int) -> void:
 func request_id_token(request: int, generation: int, _force_refresh: bool) -> void:
 	account_event.emit(request, generation, &"unavailable", "", "")
 
+## Identity-scoped Firebase proof is separate from the financial session token lane.
+func request_identity_id_token(request: int, generation: int) -> void:
+	account_event.emit(request, generation, &"unavailable", "", "")
+
 ## Disconnects engine listeners without erasing an accepted same-process session.
 func shutdown() -> void:
 	pass
