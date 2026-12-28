@@ -31,6 +31,8 @@ test("qualification entry refuses missing/invalid/ambient configuration without 
   const entry = fileURLToPath(new URL("../src/qualification/main.js", import.meta.url));
   const c = rawQualificationConfig();
   for (const env of [{}, { NOSPACE_QUALIFICATION_CONFIG: "PRIVATE_CANARY" },
+    { NOSPACE_QUALIFICATION_CONFIG: JSON.stringify({ ...c, projectId: "nospace-qual-example" }),
+      K_SERVICE: c.service, GOOGLE_CLOUD_PROJECT: c.projectId },
     { NOSPACE_QUALIFICATION_CONFIG: JSON.stringify(c), K_SERVICE: c.service, GOOGLE_CLOUD_PROJECT: c.projectId,
       GOOGLE_APPLICATION_CREDENTIALS: "PRIVATE_CANARY" }]) {
     const p = child(t, entry, env); assert.equal(await p.exited, 1);
@@ -63,9 +65,15 @@ test("offline CLI emits only service/inventory JSON and fails closed without ref
   for (const kind of ["service", "inventory"]) {
     const p = child(t, tool, {}, [kind, input]); assert.equal(await p.exited, 0); assert.equal(p.output().err, "");
     const output = JSON.parse(p.output().out);
-    if (kind === "service") assert.equal(output.invokerIamDisabled, false);
+    if (kind === "service") {
+      assert.equal(output.invokerIamDisabled, false);
+      assert.equal(output.name, "projects/nospace-stg-arena/locations/europe-west3/services/nospace-qual-example");
+    }
     else assert.equal(output.executable, false);
   }
+  await writeFile(input, JSON.stringify({ ...rawQualificationConfig(), projectId: "nospace-qual-example" }));
+  const rejectedTarget = child(t, tool, {}, ["service", input]); assert.equal(await rejectedTarget.exited, 1);
+  assert.deepEqual(rejectedTarget.output(), { out: "", err: "qualification-prepare-failed\n" });
   await writeFile(input, "PRIVATE_CANARY");
   const p = child(t, tool, {}, ["service", input]); assert.equal(await p.exited, 1);
   assert.deepEqual(p.output(), { out: "", err: "qualification-prepare-failed\n" });

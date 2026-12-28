@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { assertQualificationConfig, assertQualificationEnvironment, parseQualificationConfig,
-  readQualificationConfig } from "../src/qualification/config.js";
+  QUALIFICATION_TARGET, readQualificationConfig } from "../src/qualification/config.js";
+import { parseNeonConfig } from "../src/neon/config.js";
 import { qualificationInventory, qualificationService } from "../src/qualification/manifest.js";
 import { qualificationFixture, rawQualificationConfig } from "./qualification_fixtures.js";
 
@@ -24,12 +25,48 @@ test("qualification configuration rejects credentials, public/production modes a
     { runtimeServiceAccount: "owner@example.invalid" }, { image: "node:24" },
     { image: raw.image.replace("b".repeat(64), "0".repeat(64)) },
     { image: raw.image.replace("b".repeat(64), "extra:" + "b".repeat(64)) },
-    { image: raw.image.replace("nospace-qual-example/qualification", "other-project/qualification") },
+    { image: raw.image.replace(`${raw.projectId}/qualification`, "other-project/qualification") },
     { passwordVersion: raw.passwordVersion.replace("/7", "/latest") },
-    { passwordVersion: raw.passwordVersion.replace("nospace-qual-example", "nospace-qual-other") },
+    { passwordVersion: raw.passwordVersion.replace(raw.projectId, "nospace-stg-other") },
     { password: "PRIVATE_CANARY" }, { syntheticOnly: false }, { invokerIamDisabled: true }];
   for (const patch of patches) assert.throws(() => parseQualificationConfig({ ...raw, ...patch }));
   for (const value of [null, [], true, {}, "PRIVATE_CANARY"]) assert.throws(() => parseQualificationConfig(value));
+});
+
+test("only the exact approved project is accepted even when all related resources are consistently retargeted", () => {
+  const raw = rawQualificationConfig(); const c = parseQualificationConfig(raw);
+  assert.equal(c.projectId, "nospace-stg-arena"); assert.equal(c.region, "europe-west3");
+  assert.ok(Object.isFrozen(QUALIFICATION_TARGET));
+  for (const projectId of ["nospace-qual-example", "nospace-qual-other", "nospace-stg-other", "nospace-stg-arena-evil",
+    "nospace-stg-arena2", "NOSPACE-STG-ARENA", "nospace-stg-arena\n", "production"]) {
+    assert.throws(() => parseQualificationConfig({ ...raw, projectId,
+      runtimeServiceAccount: raw.runtimeServiceAccount.replace(raw.projectId, projectId),
+      image: raw.image.replace(raw.projectId, projectId), passwordVersion: raw.passwordVersion.replace(raw.projectId, projectId),
+    }), { message: "qualification-config-invalid" });
+  }
+});
+
+test("approved Run region cannot be switched by a consistently retargeted image", () => {
+  const raw = rawQualificationConfig();
+  for (const region of ["europe-west1", "europe-west4", "us-east1", "EUROPE-WEST3", "europe-west3\n"]) {
+    assert.throws(() => parseQualificationConfig({ ...raw, region, image: raw.image.replace(raw.region, region) }),
+      { message: "qualification-config-invalid" });
+  }
+  const c = parseQualificationConfig(raw); const service = qualificationService(c);
+  assert.equal(service.name, "projects/nospace-stg-arena/locations/europe-west3/services/nospace-qual-example");
+  assert.equal(service.template.serviceAccount, "nospace-qual-runtime@nospace-stg-arena.iam.gserviceaccount.com");
+});
+
+test("qualification pins Neon AWS Frankfurt while generic Neon validation and direct-host variants stay intact", () => {
+  const raw = rawQualificationConfig();
+  for (const suffix of [".us-east-1.aws.neon.tech", ".eu-west-2.aws.neon.tech", ".eastus2.azure.neon.tech"]) {
+    const neon = { ...raw.neon, host: raw.neon.endpointId + suffix };
+    assert.equal(parseNeonConfig(neon).host, neon.host, "generic Neon profile remains independent of qualification target");
+    assert.throws(() => parseQualificationConfig({ ...raw, neon }), { message: "qualification-config-invalid" });
+  }
+  const host = raw.neon.endpointId + ".c-2.eu-central-1.aws.neon.tech";
+  assert.equal(parseQualificationConfig({ ...raw, neon: { ...raw.neon, host } }).neon.host, host);
+  assert.throws(() => parseQualificationConfig({ ...raw, neon: { ...raw.neon, host: host + ".evil.invalid" } }));
 });
 
 test("qualification retains Neon pooler, TLS, reader, expiry and lineage guards without broadening them", () => {

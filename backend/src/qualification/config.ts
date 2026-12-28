@@ -13,6 +13,9 @@ export interface QualificationConfig {
   readonly neon: Readonly<NeonConfig>;
 }
 export const QUALIFICATION_LIMITS = Object.freeze({ configBytes: 16384, secretBytes: 4096, dependencyMs: 5000 });
+/** Owner-approved offline target binding; neither this metadata nor a parsed profile authorizes cloud operations. */
+export const QUALIFICATION_TARGET = Object.freeze({ projectId: "nospace-stg-arena", region: "europe-west3",
+  neonHostSuffix: ".eu-central-1.aws.neon.tech" });
 const issued = new WeakSet<object>();
 const fields = ["mode", "projectId", "region", "service", "runtimeServiceAccount", "image", "passwordVersion", "neon"];
 function requireValue(ok: unknown): asserts ok { if (!ok) throw new Error("qualification-config-invalid"); }
@@ -23,8 +26,8 @@ export function parseQualificationConfig(value: unknown, now = Date.now()): Read
   const c = value as QualificationConfig;
   requireValue(Object.keys(c).length === fields.length && fields.every(k => Object.hasOwn(c, k)));
   requireValue(c.mode === "offline-prepared-qualification");
-  requireValue(typeof c.projectId === "string" && /^nospace-qual-[a-z0-9-]{3,17}$/u.test(c.projectId));
-  requireValue(typeof c.region === "string" && /^[a-z]+-[a-z]+[1-9][0-9]*$/u.test(c.region));
+  requireValue(c.projectId === QUALIFICATION_TARGET.projectId);
+  requireValue(c.region === QUALIFICATION_TARGET.region);
   requireValue(typeof c.service === "string" && /^nospace-qual-[a-z0-9-]{1,25}$/u.test(c.service));
   requireValue(c.runtimeServiceAccount === `nospace-qual-runtime@${c.projectId}.iam.gserviceaccount.com`);
   const imagePrefix = `${c.region}-docker.pkg.dev/${c.projectId}/qualification/backend@sha256:`;
@@ -32,7 +35,9 @@ export function parseQualificationConfig(value: unknown, now = Date.now()): Read
     /^[a-f0-9]{64}$/u.test(c.image.slice(imagePrefix.length)) && !/0{64}$/u.test(c.image));
   requireValue(typeof c.passwordVersion === "string" &&
     new RegExp(`^projects/${c.projectId}/secrets/neon-reader/versions/[1-9][0-9]*$`, "u").test(c.passwordVersion));
-  const result = Object.freeze({ ...c, neon: parseNeonConfig(c.neon, now) });
+  const neon = parseNeonConfig(c.neon, now);
+  requireValue(neon.host.endsWith(QUALIFICATION_TARGET.neonHostSuffix));
+  const result = Object.freeze({ ...c, neon });
   issued.add(result); return result;
 }
 
