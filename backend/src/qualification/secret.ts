@@ -3,22 +3,32 @@ import { assertQualificationConfig, assertQualificationEnvironment, QUALIFICATIO
 import type { QualificationConfig } from "./config.js";
 import type { NeonPassword } from "../neon/connection.js";
 import { crc32c } from "../staging/kms.js";
+import { assertQualificationJobEnvironment } from "./job_config.js";
 
 export type SecretTransport = (version: string) => Promise<unknown>;
 
 /** Metadata-backed attached account only; no key file, local ADC discovery, project discovery or fallback. */
 export function attachedSecretTransport(c: QualificationConfig, env: NodeJS.ProcessEnv = process.env): SecretTransport {
-  assertQualificationEnvironment(c, env);
+  return metadataTransport(c, () => assertQualificationEnvironment(c, env));
+}
+
+/** Same attached-account transport, with native Job validation instead of a fabricated service environment. */
+export function attachedJobSecretTransport(c: QualificationConfig, env: NodeJS.ProcessEnv = process.env): SecretTransport {
+  return metadataTransport(c, () => assertQualificationJobEnvironment(c, env));
+}
+
+function metadataTransport(c: QualificationConfig, check: () => void): SecretTransport {
+  check();
   const auth = new Compute({ serviceAccountEmail: c.runtimeServiceAccount,
     scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
   return async version => {
     try {
-      assertQualificationEnvironment(c, env);
+      check();
       if (version !== c.passwordVersion) throw new Error();
       const result = await auth.request({ url: `https://secretmanager.googleapis.com/v1/${version}:access`,
         method: "GET", timeout: QUALIFICATION_LIMITS.dependencyMs, retry: false,
         maxContentLength: QUALIFICATION_LIMITS.secretBytes * 2 });
-      assertQualificationEnvironment(c, env); return result.data;
+      check(); return result.data;
     } catch { throw new Error("qualification-secret-unavailable"); }
   };
 }

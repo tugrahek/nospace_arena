@@ -1,6 +1,7 @@
 import { assertNeonConfig, parseNeonConfig } from "../neon/config.js";
 import type { NeonConfig } from "../neon/config.js";
 import { strictJson } from "../strict_json.js";
+import { assertQualificationAmbientEnvironment } from "./environment.js";
 
 export interface QualificationConfig {
   readonly mode: "offline-prepared-qualification";
@@ -58,8 +59,6 @@ export function readQualificationConfig(raw: string | undefined): Readonly<Quali
 /** Cloud Run attached identity only; neither local ADC files nor emulator/alternate DB configuration is accepted. */
 export function assertQualificationEnvironment(c: QualificationConfig, env: NodeJS.ProcessEnv): void {
   assertQualificationConfig(c);
-  const forbidden = ["GOOGLE_APPLICATION_CREDENTIALS", "FIREBASE_CONFIG", "FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST",
-    "DATABASE_URL", "NOSPACE_STAGING_CONFIG", "GCE_METADATA_HOST", "GCE_METADATA_IP", "GCE_METADATA_ROOT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];
-  if (Object.keys(env).some(k => forbidden.includes(k.toUpperCase()) || k.toUpperCase().startsWith("PG")) ||
-    env.K_SERVICE !== c.service || env.GOOGLE_CLOUD_PROJECT !== c.projectId) throw new Error("qualification-environment-rejected");
+  assertQualificationAmbientEnvironment(env);
+  if (env.K_SERVICE !== c.service || env.GOOGLE_CLOUD_PROJECT !== c.projectId) throw new Error("qualification-environment-rejected");
 }
