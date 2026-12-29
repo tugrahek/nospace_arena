@@ -33,11 +33,11 @@ export const MARKER_QUERY = `SELECT d.identity,d.project_id,d.environment,d.mode
 export const UNSAFE_FLAGS = Object.freeze(["elevated", "member", "database_writer", "database_owner", "schema_writer",
   "object_writer", "unsafe_function", "unsafe_default", "parameter_writer"]);
 
-/** Marker equality is lineage validation, not proof of Neon ownership, publication or financial authority. */
+/** SQL admission only: tls describes the proxy-to-backend hop; NeonDatabase separately verifies the actual client socket. */
 export function validateNeonSession(c: NeonConfig, rows: readonly Record<string, unknown>[], count: number | null): void {
   const row = rows[0];
   if (count !== 1 || rows.length !== 1 || !row || row.db !== c.database || row.role !== c.user || row.login !== c.user ||
-    row.postgres_version !== c.postgresVersion || row.tls !== true || row.can_login !== true || row.read_only !== true ||
+    row.postgres_version !== c.postgresVersion || typeof row.tls !== "boolean" || row.can_login !== true || row.read_only !== true ||
     UNSAFE_FLAGS.some(flag => row[flag] !== false)) throw new Error("neon-session-unavailable");
 }
 

@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { Socket } from "node:net";
+import { TLSSocket } from "node:tls";
 import type { PoolClient, PoolConfig } from "pg";
 import { parseNeonConfig } from "../src/neon/config.js";
 import { NeonDatabase } from "../src/neon/connection.js";
@@ -22,11 +24,16 @@ export function neonFixture() {
 
 export function connectedNeon() {
   const f = neonFixture(); const calls: string[] = []; const releases: boolean[] = [];
+  // Trusted unit double only; neon_tls.test uses real loopback TLS handshakes and certificates.
+  const transport = new TLSSocket(new Socket());
+  Object.defineProperties(transport, { authorized: { value: true, writable: true },
+    getProtocol: { value: () => "TLSv1.3", configurable: true },
+    getPeerCertificate: { value: () => ({ subjectaltname: "DNS:" + f.config.host }), configurable: true } });
   let options: PoolConfig | undefined; let connects = 0; let closes = 0;
   const state = { session: f.session, marker: f.marker, count: 1 as number | null,
     queryFailure: "", connectionFailure: false, closeFailure: false,
     beforeQuery: (_text: string) => {}, beforeConnect: async () => {} };
-  const client = { query: async (q: string | { text: string; query_timeout?: number }) => {
+  const client = { connection: { stream: transport }, query: async (q: string | { text: string; query_timeout?: number }) => {
     const text = typeof q === "string" ? q : q.text; calls.push(text); state.beforeQuery(text);
     if (text === state.queryFailure) throw Object.assign(new Error("PRIVATE_DRIVER_CANARY"), { code: "ECONNRESET" });
     return text === SESSION_QUERY ? { rows: [state.session], rowCount: state.count } :
@@ -36,7 +43,7 @@ export function connectedNeon() {
     options = value;
     return { connect: async () => {
       connects++; await state.beforeConnect(); if (state.connectionFailure) throw new Error("PRIVATE_CONNECTION_CANARY"); return client;
-    }, end: async () => { closes++; if (state.closeFailure) throw new Error("PRIVATE_CLOSE_CANARY"); } };
+    }, end: async () => { closes++; transport.destroy(); if (state.closeFailure) throw new Error("PRIVATE_CLOSE_CANARY"); } };
   });
   return { ...f, db, client, calls, releases, state, options: () => options!, connects: () => connects, closes: () => closes };
 }

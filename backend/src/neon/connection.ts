@@ -7,6 +7,7 @@ import type { Metrics } from "../relational/contracts.js";
 import { assertNeonConfig, NEON_LIMITS } from "./config.js";
 import type { NeonConfig } from "./config.js";
 import { MARKER_QUERY, SESSION_QUERY, validateNeonMarker, validateNeonSession } from "./session.js";
+import { validateNeonTransport } from "./transport.js";
 
 export interface NeonPool { connect(): Promise<PoolClient>; end(): Promise<void> }
 export type NeonPoolFactory = (options: PoolConfig) => NeonPool;
@@ -46,12 +47,14 @@ export class NeonDatabase implements Pick<FinancialSession, "connect" | "close">
       this.assertOpen();
       try { client = await this.#pool.connect(); } finally { m.poolWaitMs += performance.now() - start; }
       this.assertOpen();
+      const socket = validateNeonTransport(this.config.host, client);
       const end = start + NEON_LIMITS.inspectionMs;
       const query = async (text: string) => {
         this.assertOpen(); const left = Math.ceil(end - performance.now());
         if (left <= 0) throw new Error("inspection-timeout");
         const options = { text, query_timeout: left };
-        const result = await client!.query(options); this.assertOpen(); return result;
+        const result = await client!.query(options); this.assertOpen();
+        validateNeonTransport(this.config.host, client!, socket); return result;
       };
       const session = await query(SESSION_QUERY); validateNeonSession(this.config, session.rows, session.rowCount);
       const marker = await query(MARKER_QUERY); validateNeonMarker(this.config, marker.rows, marker.rowCount);

@@ -40,6 +40,15 @@ syntax and process-local provenance only; hashes and booleans are not authority.
   TLS1.2 or later. No URL can replace these settings. `direct-tls` means an
   **unpooled Neon endpoint**, using the standard PostgreSQL SSLRequest negotiation;
   it does not request PostgreSQL's separate direct-SSL-negotiation feature.
+- Staging trusts Neon's managed proxy boundary. Every checkout verifies its actual
+  `TLSSocket`: authorized CA chain, exact configured hostname, TLS1.2 or TLS1.3,
+  live socket and unchanged socket identity throughout session/marker inspection.
+  Missing or invalid transport fails before SQL; loss during inspection destroys
+  the checkout. The SQL `tls` field remains mandatory boolean diagnostic evidence
+  for the proxy-to-backend hop, not client encryption admission. Neon documents
+  that [its proxy terminates TLS for direct and pooled connections](https://neon.com/docs/connect/connect-securely#check-that-a-connection-is-encrypted),
+  so that field can be false. This does not assert end-to-end TLS inside Neon's
+  managed infrastructure or relax SQL session, ACL, lineage or financial gates.
 - Existing `pg` channel binding is enabled as a driver capability, not claimed as
   server-required SCRAM-SHA-256-PLUS acceptance. The actual authentication method
   still needs provider evidence.
