@@ -100,7 +100,7 @@ test("pure v2 service candidate pins entry/image/account, requires IAM, and neve
   const app = t.containers[0]!;
   assert.equal(app.image, c.image); assert.deepEqual(app.args, ["dist/src/qualification/main.js"]);
   assert.deepEqual(app.resources, { limits: { cpu: "1", memory: "1Gi" }, cpuIdle: true, startupCpuBoost: false });
-  assert.equal(app.startupProbe.httpGet.path, "/healthz"); assert.equal(app.livenessProbe.httpGet.path, "/healthz");
+  assert.equal(app.startupProbe.httpGet.path, "/health"); assert.equal(app.livenessProbe.httpGet.path, "/health");
   assert.deepEqual(JSON.parse(app.env[0]!.value), c);
   for (const forbidden of ["vpcAccess", "sql-proxy", "allUsers", "FIREBASE_CONFIG", "secretKeyRef", "PRIVATE_CANARY"]) {
     assert.ok(!JSON.stringify(service).includes(forbidden));

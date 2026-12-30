@@ -112,8 +112,9 @@ shared budget and cannot inherit capacity from a closed listener. A fatal proces
 nonzero; a repeated fatal error exits immediately. The main process has an8.5s
 outer deadline. Windows tests exercise graceful shutdown through the same signal
 handler via IPC; actual Linux/Cloud Run signal delivery remains deployment evidence.
-GET /healthz with an empty body reports only {status:ok} without calling the handler.
-GET /readyz remains503: liveness is not adapter readiness or payment availability.
+Use /health and /ready through Cloud Run. The original /healthz and /readyz remain local aliases.
+GET /health with an empty body reports only {status:ok} without calling the handler.
+GET /ready remains503: liveness is not adapter readiness or payment availability.
 
 ## Container preparation (not built)
 
@@ -123,7 +124,7 @@ package-lock.json with integrity verification and lifecycle scripts disabled.
 Only src, package metadata and compiler configs enter the allowlisted context;
 no .env, credentials, native config, tests, caches, exports or local manifests enter.
 Runtime uses the node user and exec-form Node CMD. Cloud Run terminates TLS; this
-container speaks HTTP1 to ingress. Use /healthz for a non-financial startup/liveness
+container speaks HTTP1 to ingress. Use /health for a non-financial startup/liveness
 probe; readiness deliberately stays closed.
 
 The candidate versioned image tag matches the locally tested Node24.15.0 runtime;
@@ -218,7 +219,7 @@ OPEN; deployed ingress/IAM verification is mandatory for P2.
 
 The optional typed readiness hook is used only by the separate staging entry and
 shares transport admission, framing deadlines and drain behavior. Without a hook,
-`/readyz` remains503. The staging hook retains the original SQL publication and
+`/ready` remains503. The staging hook retains the original SQL publication and
 compatibility guard; missing provenance stays503.
 The [local staging candidate](backend-staging-operations.md) now includes an
 empty-only, audited SQL publication path with separate reader/publisher roles,

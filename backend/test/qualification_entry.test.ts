@@ -50,8 +50,8 @@ test("qualification process serves liveness while readiness and every domain/pro
     NOSPACE_QUALIFICATION_CONFIG: JSON.stringify(c),
   });
   await p.listening;
-  assert.deepEqual(envelope(await wire(address.port, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n"), 200), { status: "ok" });
-  for (const path of ["/readyz", "/qualification/probe", "/v1/progress", "/v1/account-binding", "/v1/purchases", "/v1/entitlements"]) {
+  assert.deepEqual(envelope(await wire(address.port, "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n"), 200), { status: "ok" });
+  for (const path of ["/ready", "/qualification/probe", "/v1/progress", "/v1/account-binding", "/v1/purchases", "/v1/entitlements"]) {
     assert.deepEqual(envelope(await wire(address.port, `GET ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`), 503),
       { error: "service-not-configured" });
   }

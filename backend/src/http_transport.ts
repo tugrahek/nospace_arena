@@ -123,8 +123,8 @@ function receive(req: IncomingMessage, res: ServerResponse, state: Connection, t
 /** Reuse the injected createApi handler; the shipped entry never installs production adapters. */
 async function dispatch(req: IncomingMessage, res: ServerResponse, body: Buffer, state: Connection, owner: Server, handler?: HttpHandler, readiness?: ReadinessProbe): Promise<void> {
   if (state.blocked || req.destroyed && !req.complete || res.destroyed) return;
-  if (req.method === "GET" && req.url === "/healthz") { reply(res, state, response(200, { status: "ok" })); return; }
-  const probing = req.method === "GET" && req.url === "/readyz";
+  if (req.method === "GET" && (req.url === "/health" || req.url === "/healthz")) { reply(res, state, response(200, { status: "ok" })); return; }
+  const probing = req.method === "GET" && (req.url === "/ready" || req.url === "/readyz");
   if (probing ? !readiness : !handler) { reply(res, state, response(503, { error: "service-not-configured" }, 5)); return; }
   const slot = acquireHandler(owner);
   if (!slot) { reply(res, state, response(503, { error: "temporarily-unavailable" }, 5)); return; }

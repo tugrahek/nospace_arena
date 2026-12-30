@@ -20,8 +20,8 @@ export function qualificationService(c: QualificationConfig) {
         resources: { limits: { cpu: "1", memory: "1Gi" }, cpuIdle: true, startupCpuBoost: false },
         env: [{ name: "NOSPACE_QUALIFICATION_CONFIG", value: JSON.stringify(c) },
           { name: "GOOGLE_CLOUD_PROJECT", value: c.projectId }],
-        startupProbe: { httpGet: { path: "/healthz", port: 8080 }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 12 },
-        livenessProbe: { httpGet: { path: "/healthz", port: 8080 }, periodSeconds: 30, timeoutSeconds: 2, failureThreshold: 3 },
+        startupProbe: { httpGet: { path: "/health", port: 8080 }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 12 },
+        livenessProbe: { httpGet: { path: "/health", port: 8080 }, periodSeconds: 30, timeoutSeconds: 2, failureThreshold: 3 },
       }],
     },
   };
