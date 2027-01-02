@@ -23,9 +23,23 @@ $port = 18443
 
 # Run one ADB command and stop on failure without retrying a device mutation.
 function Invoke-Adb([string[]]$Arguments) {
-    $output = & $Adb @Arguments 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "ADB failed: $($Arguments[0]); no automatic retry." }
-    return $output
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = & $Adb @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($exitCode -ne 0) { throw "ADB failed ($exitCode); no automatic retry. $($output -join "`n")" }
+    return @($output | ForEach-Object { "$_" })
+}
+
+# Use the package's exported launcher rather than guessing an internal Activity.
+function Resolve-Launcher {
+    $resolved = Invoke-Adb ($target + @('shell', 'cmd', 'package', 'resolve-activity', '--brief',
+        '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', 'com.tugrahek.nospace.p3local'))
+    $components = @($resolved | Where-Object { $_ -match '^com\.tugrahek\.nospace\.p3local/[A-Za-z0-9_.$]+$' })
+    if ($components.Count -ne 1) { throw 'Exactly one P3 local launcher could not be resolved.' }
+    return $components[0]
 }
 
 # Check only the isolated package; never replace or uninstall a mismatching app.
@@ -93,9 +107,10 @@ $ownsForwarding = $false
 try {
     $server = Start-LocalApi $logDirectory
     if (-not $SkipInstall) { Invoke-Adb ($target + @('install', '-r', $Apk)) | Write-Output }
+    $launcher = Resolve-Launcher
     Invoke-Adb ($target + @('reverse', '--no-rebind', "tcp:$port", "tcp:$port")) | Out-Null
     $ownsForwarding = $true
-    $launch = Invoke-Adb ($target + @('shell', 'am', 'start', '-W', '-n', 'com.tugrahek.nospace.p3local/com.godot.game.GodotApp'))
+    $launch = Invoke-Adb ($target + @('shell', 'am', 'start', '-W', '-n', $launcher))
     $launchText = $launch -join "`n"
     if ($launchText -notmatch '(?m)^Status:\s*ok\s*$' -or $launchText -match 'Error:|Exception') {
         throw 'Android activity launch failed; no automatic retry.'
