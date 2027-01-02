@@ -3,6 +3,7 @@
 Run the existing synthetic APK against the loopback HTTPS API on one USB device.
 .DESCRIPTION
 Supply Adb, Apk, Key and Cert paths. Serial is optional with exactly one ready device.
+SkipInstall verifies that the manually installed package exactly matches Apk bytes.
 ValidateOnly checks prerequisites without installing, forwarding or starting the API.
 Ctrl+C stops only this API process and removes only this runner's USB forwarding.
 #>
@@ -13,6 +14,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Key,
     [Parameter(Mandatory = $true)][string]$Cert,
     [string]$Serial,
+    [switch]$SkipInstall,
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,21 @@ function Invoke-Adb([string[]]$Arguments) {
     $output = & $Adb @Arguments 2>&1
     if ($LASTEXITCODE -ne 0) { throw "ADB failed: $($Arguments[0]); no automatic retry." }
     return $output
+}
+
+# Check only the isolated package; never replace or uninstall a mismatching app.
+function Confirm-InstalledApk {
+    $paths = @(Invoke-Adb ($target + @('shell', 'pm', 'path', 'com.tugrahek.nospace.p3local')))
+    if ($paths.Count -ne 1 -or $paths[0] -notmatch '^package:(/data/app/[A-Za-z0-9/_.=+~\-]+/base\.apk)$') {
+        throw 'Expected manually installed P3 local base APK was not found.'
+    }
+    $installedPath = $Matches[1]
+    $digest = (Invoke-Adb ($target + @('shell', 'sha256sum', $installedPath))) -join "`n"
+    $expected = (Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash
+    if ($digest -notmatch '^([a-fA-F0-9]{64})\s+' -or $Matches[1] -ne $expected) {
+        throw 'Installed P3 local APK differs from the supplied accepted APK; no installation attempted.'
+    }
+    Write-Output 'P3_INSTALLED_APK_VERIFIED; exact package and SHA-256 match; installation skipped.'
 }
 
 # Wait for this child server's listen callback before any APK/device mutation.
@@ -64,6 +81,7 @@ if ($Serial) {
     throw 'Connect one USB-debugging Android device, or select a ready device with -Serial.'
 }
 $target = @('-s', $Serial)
+if ($SkipInstall) { Confirm-InstalledApk }
 $forwarding = Invoke-Adb ($target + @('reverse', '--list'))
 if ($forwarding -match "\s+tcp:$port\s+") { throw "USB port $port is already forwarded; existing mapping preserved." }
 if ($ValidateOnly) { Write-Output 'P3_DEVICE_PREFLIGHT_PASS; no install/API/forwarding performed.'; return }
@@ -74,7 +92,7 @@ $server = $null
 $ownsForwarding = $false
 try {
     $server = Start-LocalApi $logDirectory
-    Invoke-Adb ($target + @('install', '-r', $Apk)) | Write-Output
+    if (-not $SkipInstall) { Invoke-Adb ($target + @('install', '-r', $Apk)) | Write-Output }
     Invoke-Adb ($target + @('reverse', '--no-rebind', "tcp:$port", "tcp:$port")) | Out-Null
     $ownsForwarding = $true
     $launch = Invoke-Adb ($target + @('shell', 'am', 'start', '-W', '-n', 'com.tugrahek.nospace.p3local/com.godot.game.GodotApp'))
