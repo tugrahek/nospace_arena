@@ -21,8 +21,10 @@ REGISTRATIONS = {"NoSpaceAccount": PLUGIN,
                  **{name: "com.poingstudios.godot.admob.ads." + name for name in [
                      "PoingGodotAdMob", "PoingGodotAdMobRewardedAd", "PoingGodotAdMobUserMessagingPlatform",
                      "PoingGodotAdMobConsentInformation"]}}
-JNI = {"initialize", "signIn", "signOut", "requestIdToken", "recovery", "paidSpend", "capturePaidSpend"}
-JNI_SIGNATURES = {name + "(JJ)V" for name in ["initialize", "signIn", "signOut"]} | {
+JNI = {"initialize", "signIn", "signOut", "requestIdToken", "recovery", "paidSpend", "capturePaidSpend",
+       "ensureGuest", "linkGoogle", "prepareRecovery", "confirmRecovery", "cancelRecovery", "requestIdentityIdToken"}
+JNI_SIGNATURES = {name + "(JJ)V" for name in ["initialize", "signIn", "signOut", "ensureGuest", "linkGoogle",
+                                            "prepareRecovery", "confirmRecovery", "cancelRecovery", "requestIdentityIdToken"]} | {
     "requestIdToken(JJZ)V", "recovery(JJLjava/lang/String;Ljava/lang/String;J[Ljava/lang/String;)V",
     "paidSpend(JJLjava/lang/String;Ljava/lang/String;J[Ljava/lang/String;)V",
     "capturePaidSpend(JLjava/lang/String;Ljava/lang/String;J)Ljava/lang/String;"}

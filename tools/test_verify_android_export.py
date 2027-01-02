@@ -11,6 +11,35 @@ import zipfile
 
 import verify_android_export as audit
 
+SESSION_METHODS = {"ensureGuest", "linkGoogle", "prepareRecovery", "confirmRecovery",
+                   "cancelRecovery", "requestIdentityIdToken"}
+LEGACY_METHODS = {"initialize(JJ)V", "signIn(JJ)V", "signOut(JJ)V", "requestIdToken(JJZ)V",
+                  "recovery(JJLjava/lang/String;Ljava/lang/String;J[Ljava/lang/String;)V",
+                  "paidSpend(JJLjava/lang/String;Ljava/lang/String;J[Ljava/lang/String;)V",
+                  "capturePaidSpend(JLjava/lang/String;Ljava/lang/String;J)Ljava/lang/String;"}
+
+
+def runtime_archive(bundle=False):
+    """Represent runtime packaging independently of native method definitions."""
+    memory = io.BytesIO()
+    prefix = "base/" if bundle else ""
+    assets = "assetPackInstallTime/assets/" if bundle else "assets/"
+    with zipfile.ZipFile(memory, "w") as archive:
+        for name in ["project.binary", "scripts/monetization/backend_api_client.gdc",
+                     "scripts/monetization/purchase_service.gdc"]:
+            archive.writestr(assets + name, b"synthetic")
+        archive.writestr(prefix + ("resources.pb" if bundle else "resources.arsc"), b"synthetic")
+        archive.writestr("base/dex/classes.dex" if bundle else "classes.dex", b"synthetic")
+        for name in ["libgodot_android.so", "libc++_shared.so"]:
+            archive.writestr(prefix + "lib/arm64-v8a/" + name, elf())
+    memory.seek(0)
+    return zipfile.ZipFile(memory)
+
+
+def runtime_classes():
+    return {"L" + name.replace(".", "/") + ";" for name in audit.REGISTRATIONS.values()} | {
+        "Lcom/google/firebase/auth/FirebaseAuth;", "Lcom/android/billingclient/api/BillingClient;"}
+
 
 def manifest(debug=True):
     """Make a synthetic accepted manifest without real provider configuration."""
@@ -40,6 +69,22 @@ def elf(alignment=16384, address=0):
 
 
 class ExportAuditTests(unittest.TestCase):
+    def test_each_current_session_method_is_required_in_apk_and_aab(self):
+        current = LEGACY_METHODS | {name + "(JJ)V" for name in SESSION_METHODS}
+        for bundle in [False, True]:
+            for name in SESSION_METHODS:
+                with self.subTest(bundle=bundle, missing=name), runtime_archive(bundle) as archive:
+                    methods = current - {name + "(JJ)V"}
+                    with patch.object(audit, "dex_interface", return_value=(runtime_classes(), methods)):
+                        with self.assertRaisesRegex(ValueError, "missing-dex-runtime-interface"):
+                            audit.archive_content(archive, bundle)
+
+    def test_current_apk_interface_passes_with_all_session_descriptors(self):
+        current = LEGACY_METHODS | {name + "(JJ)V" for name in SESSION_METHODS}
+        with runtime_archive() as archive, patch.object(audit, "dex_interface", return_value=(runtime_classes(), current)):
+            result = audit.archive_content(archive, False)
+        self.assertEqual(set(result["requiredJniSignatures"]), current)
+
     def test_expected_debug_and_release_manifest(self):
         for debug in [True, False]:
             self.assertEqual(audit.check_manifest(manifest(debug), debug)["debuggable"], debug)

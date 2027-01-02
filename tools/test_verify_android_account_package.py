@@ -35,6 +35,14 @@ class PackageAuditTest(unittest.TestCase):
     def test_current_interface_passes(self):
         self.assertEqual(audit.inspect_aar(self.aar())["staticAudit"], "PASS")
 
+    def test_each_guest_recovery_and_identity_entry_is_required(self):
+        session = {"ensureGuest", "linkGoogle", "prepareRecovery", "confirmRecovery",
+                   "cancelRecovery", "requestIdentityIdToken"}
+        current = {"initialize", "signIn", "signOut", "requestIdToken", "recovery", "paidSpend", "capturePaidSpend"} | session
+        for name in session:
+            with self.subTest(missing=name), self.assertRaisesRegex(ValueError, "missing-jni-interface"):
+                audit.inspect_aar(self.aar(methods=sorted(current - {name})))
+
     def test_stale_paid_journal_class_rejected(self):
         with self.assertRaisesRegex(ValueError, "missing-native-class"):
             audit.inspect_aar(self.aar(missing="PaidSpendJournal"))

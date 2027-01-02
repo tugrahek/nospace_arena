@@ -19,6 +19,7 @@ REQUIRED_CLASSES = (
 )
 REQUIRED_JNI = (
     "initialize", "signIn", "signOut", "requestIdToken", "recovery", "paidSpend", "capturePaidSpend",
+    "ensureGuest", "linkGoogle", "prepareRecovery", "confirmRecovery", "cancelRecovery", "requestIdentityIdToken",
 )
 
 
