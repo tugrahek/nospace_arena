@@ -1,0 +1,13 @@
+[req]
+distinguished_name = dn
+x509_extensions = local_tls
+prompt = no
+[dn]
+CN = localhost
+[local_tls]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,digitalSignature,keyCertSign
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost,IP:127.0.0.1
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
