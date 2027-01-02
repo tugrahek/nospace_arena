@@ -1,0 +1,94 @@
+<#
+.SYNOPSIS
+Run the existing synthetic APK against the loopback HTTPS API on one USB device.
+.DESCRIPTION
+Supply Adb, Apk, Key and Cert paths. Serial is optional with exactly one ready device.
+ValidateOnly checks prerequisites without installing, forwarding or starting the API.
+Ctrl+C stops only this API process and removes only this runner's USB forwarding.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$Adb,
+    [Parameter(Mandatory = $true)][string]$Apk,
+    [Parameter(Mandatory = $true)][string]$Key,
+    [Parameter(Mandatory = $true)][string]$Cert,
+    [string]$Serial,
+    [switch]$ValidateOnly
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$port = 18443
+
+# Run one ADB command and stop on failure without retrying a device mutation.
+function Invoke-Adb([string[]]$Arguments) {
+    $output = & $Adb @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "ADB failed: $($Arguments[0]); no automatic retry." }
+    return $output
+}
+
+# Wait for this child server's listen callback before any APK/device mutation.
+function Start-LocalApi([string]$LogDirectory) {
+    $stdout = Join-Path $LogDirectory 'server.stdout.log'
+    $stderr = Join-Path $LogDirectory 'server.stderr.log'
+    $entry = Join-Path $repo 'backend/tools/p3_local.mjs'
+    $arguments = '"{0}" "{1}" "{2}"' -f $entry, $Key, $Cert
+    $process = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $repo `
+        -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            if ($process.HasExited) { throw "Local API exited; inspect $stderr" }
+            if ((Get-Content -LiteralPath $stdout -Raw) -match 'P3 synthetic API: https://localhost:18443;') {
+                return $process
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        throw "Local API did not become ready; inspect $LogDirectory"
+    } catch {
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        throw
+    }
+}
+
+foreach ($path in @($Adb, $Apk, $Key, $Cert, (Join-Path $repo 'backend/dist/src/api.js'))) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing prerequisite: $path" }
+}
+$node = (Get-Command node -CommandType Application -ErrorAction Stop).Source
+$devices = @(Invoke-Adb @('devices'))
+$ready = @($devices | ForEach-Object { if ($_ -match '^(\S+)\s+device$') { $Matches[1] } })
+if ($Serial) {
+    if ($Serial -notin $ready) { throw 'Selected device is not connected and authorized.' }
+} elseif ($ready.Count -eq 1) {
+    $Serial = $ready[0]
+} else {
+    throw 'Connect one USB-debugging Android device, or select a ready device with -Serial.'
+}
+$target = @('-s', $Serial)
+$forwarding = Invoke-Adb ($target + @('reverse', '--list'))
+if ($forwarding -match "\s+tcp:$port\s+") { throw "USB port $port is already forwarded; existing mapping preserved." }
+if ($ValidateOnly) { Write-Output 'P3_DEVICE_PREFLIGHT_PASS; no install/API/forwarding performed.'; return }
+
+$logDirectory = Join-Path $repo ('.godot/p3-device/' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + "-$PID")
+New-Item -ItemType Directory -Path $logDirectory | Out-Null
+$server = $null
+$ownsForwarding = $false
+try {
+    $server = Start-LocalApi $logDirectory
+    Invoke-Adb ($target + @('install', '-r', $Apk)) | Write-Output
+    Invoke-Adb ($target + @('reverse', '--no-rebind', "tcp:$port", "tcp:$port")) | Out-Null
+    $ownsForwarding = $true
+    $launch = Invoke-Adb ($target + @('shell', 'am', 'start', '-W', '-n', 'com.tugrahek.nospace.p3local/com.godot.game.GodotApp'))
+    $launchText = $launch -join "`n"
+    if ($launchText -notmatch '(?m)^Status:\s*ok\s*$' -or $launchText -match 'Error:|Exception') {
+        throw 'Android activity launch failed; no automatic retry.'
+    }
+    Write-Output "P3_DEVICE_READY; synthetic A/B only. Ctrl+C stops API/USB forwarding. Logs: $logDirectory"
+    while (-not $server.HasExited) { Start-Sleep -Milliseconds 250 }
+    throw "Local API stopped unexpectedly; inspect $logDirectory"
+} finally {
+    if ($ownsForwarding) {
+        try { Invoke-Adb ($target + @('reverse', '--remove', "tcp:$port")) | Out-Null }
+        catch { Write-Warning "USB cleanup failed; reconnect the same device and remove tcp:$port forwarding." }
+    }
+    if ($null -ne $server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit() }
+}
