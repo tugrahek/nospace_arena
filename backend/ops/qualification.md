@@ -178,37 +178,61 @@ second Job as warm solely because it followed the first.
 Sources: [runtime contract](https://docs.cloud.google.com/run/docs/container-contract),
 [task template](https://docs.cloud.google.com/run/docs/reference/rest/v2/TaskTemplate).
 
-### Remote acceptance, cost and rollback remain gated
+### Development, optional diagnostics and release prerequisites
 
-Before remote execution, review effective org/folder/project/resource/group/
-conditional/public IAM; runtime keys and actAs/token-creation paths; separated
-owner/deployer/publisher identities; repository image-pull service agents; and
-explicit private service/Job invoker allowlists. Runtime gets secretAccessor on
-neon-reader only, not a project-level role. Numeric version pinning in code is
-distinct from secret-level IAM access. Missing visibility means OPEN, not PASS.
-The default Compute account's legacy Editor grant needs dependency/impact review
-and a separately approved least-privilege replacement. Do not confuse it with
-Google-managed service agents or revoke unrelated workload permissions.
+Local Android account/API wiring, emulator integration and test builds can proceed
+with synthetic adapters and fixtures. The isolated HTTP/session-marker diagnostic
+is not a prerequisite for that independent work. It does not verify purchase
+credits, account ownership, restore/refund behavior or production readiness.
 
-Review and pin the base-image digest before any build; retain lockfile/source/
-linux-amd64 image fingerprints and non-root/lifecycle/RSS evidence. Do not use the
-legacy staging target. No image build/pull/push or scanning service is started by
-this package. Keep the existing private service manifest and DB-free startup;
-IAM-private invocation is not private-IP networking. Neon uses outbound direct
-TLS without a new VPC/NAT/proxy. Stricter networking needs another approved plan.
+Run the remaining private HTTP and single read-only Job diagnostic when the live
+staging backend is actually needed. Until then record it as DEFERRED / NOT PASS.
+Cold/warm comparisons, container reuse and lifetime RSS are optional follow-up
+measurements, not requirements for local integration. Reuse accepted image,
+application, IAM and deployment evidence; recheck only the affected binding and
+current target state. Do not require an enterprise-wide IAM audit for a bounded
+synthetic test or change unrelated account permissions.
 
-Initial future session proposal: at most4hours,20controlled HTTP calls and two
-explicit cold/warm-candidate Job executions; stop on the first failure. Proposed
-cost allowance is USD0-1 for this bounded session, within the USD0-6 monthly
-target, subject to remaining shared quotas, regional billing, logs, registry,
-secret and cross-cloud transfer. No guarantee or hard cap is implied. Preserve
-the existing owner-confirmed alert; do not create or change billing controls.
+A real-money release still needs correct authentication/ownership, server-side
+Play verification and idempotent financial behavior, private credential handling,
+signing/store configuration and device acceptance. Production activation, real
+purchases and destructive data changes retain their explicit authorization.
+The existing four-hour window and cumulative access/spend limits do not renew
+when a script is rerun. Forecasts and alerts are not hard invoice caps; keep the
+existing monthly target and clean up exact owned resources after a diagnostic.
+Retain verified TLS, IAM-private invocation, the accepted attached runtime
+identity and its secret-level least-privilege grant. Do not broaden IAM, network
+access or credentials to complete a diagnostic.
 
-On failure stop new invocations/executions and preserve exact DB/role/marker/
-image/revision/secret/execution evidence. Cancellation, invocation revocation
-and qualification access rollback require preapproved exact IAM/resource scope.
-Do not drop/rewind the database, recreate markers, restore Editor automatically
-or fall back to a different credential/target. A partial bootstrap is inspected,
-not blindly rerun. Rotation/restore/RPO-RTO, Firebase/device, financial authority,
-P1/dense and production activation remain separate gates. A local PASS does not
-authorize remote execution or close those gates.
+### Ordinary-file execution
+
+Use the versioned Python files under `backend/tools/qualification` directly with
+Python3, gcloud and Docker. No dependency installation or image rebuild is needed.
+The previous accepted bundle is read only for pinned JSON data and its OCI tar;
+no launcher or Python module is imported or executed from it. Python cache files
+are normal and do not affect setup. Docker's standard registry client and an
+isolated gcloud credential-helper configuration replace the custom upload API.
+See [Docker authentication](https://docs.cloud.google.com/artifact-registry/docs/docker/authentication).
+
+```sh
+python3 backend/tools/qualification/run.py --bundle /path/to/accepted-data.zip \
+  --owner OWNER_ACCOUNT --approved-window-start ALREADY_APPROVED_UTC_START
+```
+
+This defaults to read-only journal reconciliation. `--execute` selects one new
+journal child after validating prior cleanup and cumulative counters; reentry is
+cleanup-only. It performs the affected private HTTP checks, at most one Job, and
+scoped cloud cleanup. No reservation is reclaimed, no secret payload is read by
+the operator, and old journals remain unchanged. A failed stage reports its name
+and redacted error type/code instead of a generic patch error. Reader NOLOGIN,
+original expiry and zero sessions must still be reconciled through the existing
+admin containment path after any actual run. Cloud functional success alone
+never claims final reader containment or production acceptance.
+
+For a previous setup STOP, `contain.py --owner OWNER_ACCOUNT` is a standalone
+checkpoint: it disables only the pinned secret version if currently enabled,
+checks the exact service/Job targets and registry inventory, and reads the existing
+cumulative bound.
+It never launches/deletes a workload, resets counters or changes database access.
+Existing target resources are reported for ownership reconciliation, not adopted
+or blindly deleted. All tools preserve TLS verification and redact provider errors.

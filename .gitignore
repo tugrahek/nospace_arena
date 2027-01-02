@@ -49,6 +49,10 @@ config/ad_ids.gd
 .DS_Store
 Thumbs.db
 
+# Python tool caches
+__pycache__/
+*.py[cod]
+
 # Local release planning
 /docs/release-v1-checklist.md
 /docs/privacy-policy.draft.md
